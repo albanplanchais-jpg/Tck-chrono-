@@ -39,7 +39,7 @@ export function useSessionStore() {
       title = '',
       comment = '',
       courseId?: string,
-      extra: Pick<Session, 'mode' | 'pursuit'> = {}
+      extra: Pick<Session, 'mode' | 'pursuit' | 'slalom'> = {}
     ) => {
       setLastSplits(splits)
       set('splits', splits)
@@ -55,6 +55,7 @@ export function useSessionStore() {
         ...(courseId ? { courseId } : {}),
         ...(extra.mode && extra.mode !== 'classic' ? { mode: extra.mode } : {}),
         ...(extra.pursuit ? { pursuit: extra.pursuit } : {}),
+        ...(extra.slalom ? { slalom: { gates: extra.slalom.gates, penalties: {} } } : {}),
         ...(cloudEnabled ? { code: newCode() } : {})
       })
     },
@@ -101,6 +102,19 @@ export function useSessionStore() {
     (patch: Partial<Pick<Session, 'title' | 'comment' | 'general' | 'splits'>>) => setSession((s) => (s ? { ...s, ...patch } : s)),
     []
   )
+
+  /** Slalom : pénalité d'une porte (0, 2 ou 50 s) pour un passage (tap d'arrivée). */
+  const setPenalty = useCallback((finishId: string, gate: number, value: number) =>
+    setSession((s) => {
+      if (!s?.slalom) return s
+      const cur = [...(s.slalom.penalties?.[finishId] ?? Array(s.slalom.gates).fill(0))]
+      while (cur.length < s.slalom.gates) cur.push(0)
+      cur[gate] = value
+      const penalties = { ...(s.slalom.penalties ?? {}) }
+      if (cur.some(Boolean)) penalties[finishId] = cur
+      else delete penalties[finishId]
+      return { ...s, slalom: { ...s.slalom, penalties } }
+    }), [])
 
   /** Nouvel ordre de départ / dossards pendant la séance. */
   const setAthletes = useCallback((athletes: Athlete[]) => setSession((s) => (s ? { ...s, athletes } : s)), [])
@@ -197,7 +211,7 @@ export function useSessionStore() {
     setSession(undefined)
   }, [session])
 
-  return { ready, session, roster, lastGroup, lastSplits, start, addTap, addAssignedMany, setMeta, mergeRoster, removeFromRoster, addToRoster, setAthletes, addAthletes, mergeRemote, addAssigned, assignMany, restore, voidTap, end, resume, reset }
+  return { ready, session, roster, lastGroup, lastSplits, start, setPenalty, addTap, addAssignedMany, setMeta, mergeRoster, removeFromRoster, addToRoster, setAthletes, addAthletes, mergeRemote, addAssigned, assignMany, restore, voidTap, end, resume, reset }
 }
 
 export type Store = ReturnType<typeof useSessionStore>

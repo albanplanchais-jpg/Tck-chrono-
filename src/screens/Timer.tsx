@@ -8,6 +8,7 @@ import { useNow } from '../device/useNow'
 import { tapFeedback } from '../device/feedback'
 import { TapLog } from '../components/TapLog'
 import { AthleteFix } from '../components/AthleteFix'
+import { PenaltySheet } from '../components/PenaltySheet'
 import { StartOrder } from '../components/StartOrder'
 import { waveOf, waves } from '../core/startOrder'
 import { schedule } from '../core/modes'
@@ -56,6 +57,9 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
   const [pressed, setPressed] = useState(false)
   const [log, setLog] = useState(false)
   const [fixId, setFixId] = useState<string | null>(null)
+  // Slalom : pénalités du dernier passage d'un athlète.
+  const [penId, setPenId] = useState<string | null>(null)
+  const slalom = !!session.slalom
   const [shareOpen, setShareOpen] = useState(false)
   const [orderOpen, setOrderOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -284,6 +288,12 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
                 {r.athlete.bib !== undefined && <span class="bibn mono">{r.athlete.bib}</span>}
                 <span class="n">{r.athlete.name}</span>
               </button>
+              {slalom && !run && lastRun ? (
+                <button class="tm mono tm-pen" onClick={() => setPenId(r.athlete.id)} aria-label={`Pénalités de ${r.athlete.name}`}>
+                  {fmtDuration(lastRun.time)}
+                  <small>{lastRun.pen ? `+${lastRun.pen} s · modifier` : 'pénalités ›'}</small>
+                </button>
+              ) : (
               <span class="tm mono">
                 {waiting ? <span class="wait">dans {waitLabel(r.openStart! - now)}</span> : run ? fmtDuration(now - r.openStart!) : lastRun ? fmtDuration(lastRun.time) : '—'}
                 {run && r.openSplits.length > 0 && (
@@ -291,6 +301,7 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
                 )}
                 {!run && r.runs.length > 0 && <small>{r.runs.length > 1 ? `${r.runs.length} passages` : 'arrivé'}</small>}
               </span>
+              )}
               {kinds.map((k) => (
                 <button
                   key={k}
@@ -358,6 +369,10 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
             <StartOrder athletes={session.athletes} onChange={store.setAthletes} started={touched} />
           </div>
         </div>
+      )}
+
+      {penId && (
+        <PenaltySheet session={session} athleteId={penId} onPenalty={store.setPenalty} onClose={() => setPenId(null)} />
       )}
 
       {fixId && (

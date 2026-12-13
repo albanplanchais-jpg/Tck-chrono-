@@ -61,11 +61,20 @@ export interface Session {
   comment?: string
   /** Chrono général pour lancer les bateaux : départ (heure commune, ms) et intervalle (s). */
   general?: { start?: number; interval?: number }
+  /**
+   * Slalom : nombre de portes et pénalités par passage (clé = id du tap d'arrivée,
+   * valeur = pénalité de chaque porte en secondes : 0, 2 = touche, 50 = porte manquée).
+   */
+  slalom?: { gates: number; penalties?: Record<string, number[]> }
   /** Code à 6 caractères du lien athlète (séance synchronisée en ligne). */
   code?: string
   /** Version déjà intégrée de chaque tap de chronométreur (id → updated_at). */
   remoteSeen?: Record<string, string>
 }
+
+/** Pénalités de slalom (secondes). */
+export const PEN_TOUCH = 2
+export const PEN_MISS = 50
 
 export const MODE_LABEL: Record<SessionMode, string> = { classic: 'Classique', mass: 'Mass start', pursuit: 'Poursuite' }
 

@@ -33,7 +33,9 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
   const [title, setTitle] = useState('')
   const [comment, setComment] = useState('')
   const [showMeta, setShowMeta] = useState(false)
-  const [mode, setMode] = useState<SessionMode | null>(null)
+  const [mode, setMode] = useState<UIMode | null>(null)
+  // Slalom : nombre de portes du parcours (pénalités saisies porte par porte).
+  const [gates, setGates] = useState(18)
   // Poursuite : séance de référence et ordre / décalages calculés.
   const [fromId, setFromId] = useState<string | null>(null)
   const [plan, setPlan] = useState<PursuitEntry[]>([])
@@ -62,7 +64,8 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           refs: Object.fromEntries(plan.map((e) => [e.athlete.id, e.ref]))
         }
       })
-    } else store.start(list, splits, title, comment, courseId, { mode: mode ?? 'classic' })
+    } else if (mode === 'slalom') store.start(list, splits, title, comment, courseId, { mode: 'classic', slalom: { gates } })
+    else store.start(list, splits, title, comment, courseId, { mode: mode ?? 'classic' })
   }
   const canStart = mode === 'pursuit' ? plan.length >= 1 : !!list.length || cloudEnabled
   const [courseId, setCourseId] = useState<string | undefined>(initialCourse?.id)
@@ -105,7 +108,7 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
               <button key={m.id} class="mode-card" onClick={() => setMode(m.id)}>
                 <ModeArt mode={m.id} />
                 <span class="mc-text">
-                  <b>{MODE_LABEL[m.id]}</b>
+                  <b>{LABEL[m.id]}</b>
                   <small>{m.help}</small>
                 </span>
                 <Icon name="right" size={20} />
@@ -124,11 +127,24 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
         <header class="head brand">
           <div>
             <span class="label">{fmtDay(Date.now())}</span>
-            <h1>{MODE_LABEL[mode]}</h1>
+            <h1>{LABEL[mode]}</h1>
           </div>
           <img src="/logo.png" alt="Torcy Canoë-Kayak" width={72} height={72} />
         </header>
         <p class="mode-help">{MODES.find((m) => m.id === mode)!.help}</p>
+        {mode === 'slalom' && (
+          <div class="gates-pick">
+            <span>
+              <b>Portes</b>
+              <small>Touche = 2 s · porte manquée = 50 s</small>
+            </span>
+            <span class="stepper">
+              <button type="button" onClick={() => setGates((g) => Math.max(1, g - 1))} aria-label="Une porte de moins" disabled={gates <= 1}>−</button>
+              <b class="mono" aria-live="polite">{gates}</b>
+              <button type="button" onClick={() => setGates((g) => Math.min(40, g + 1))} aria-label="Une porte de plus" disabled={gates >= 40}>+</button>
+            </span>
+          </div>
+        )}
 
         {hint && (
           <div class="banner">
@@ -263,21 +279,40 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           </div>
         </div>
         <button class="btn primary" disabled={!canStart} onClick={begin}>
-          {mode === 'classic' ? 'Démarrer la séance' : mode === 'mass' ? 'Préparer le mass start' : 'Préparer la poursuite'}
+          {mode === 'classic' ? 'Démarrer la séance' : mode === 'slalom' ? 'Démarrer le slalom' : mode === 'mass' ? 'Préparer le mass start' : 'Préparer la poursuite'}
         </button>
       </footer>
     </div>
   )
 }
 
-const MODES: { id: SessionMode; help: string }[] = [
+/** Types proposés à l'écran : le slalom est une séance classique avec portes et pénalités. */
+type UIMode = SessionMode | 'slalom'
+const LABEL: Record<UIMode, string> = { ...MODE_LABEL, slalom: 'Slalom' }
+
+const MODES: { id: UIMode; help: string }[] = [
   { id: 'classic', help: 'Chacun part quand tu touches son DÉP, seul ou par vagues.' },
   { id: 'mass', help: 'Tout le monde part ensemble : un seul toucher donne le départ.' },
-  { id: 'pursuit', help: "Le plus lent part en premier avec son écart : le premier arrivé gagne." }
+  { id: 'pursuit', help: "Le plus lent part en premier avec son écart : le premier arrivé gagne." },
+  { id: 'slalom', help: 'Avec portes : à l\'arrivée, touche (2 s) ou porte manquée (50 s), porte par porte.' }
 ]
 
 /** Petit schéma : 3 couloirs, départs (ronds) et arrivée (trait) selon le mode. */
-function ModeArt({ mode }: { mode: SessionMode }) {
+function ModeArt({ mode }: { mode: UIMode }) {
+  if (mode === 'slalom')
+    return (
+      <svg class="mode-art" viewBox="0 0 100 60" aria-hidden="true">
+        <path d="M6 44 C 20 44, 22 16, 36 16 S 52 44, 64 44 S 82 16, 94 16" fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 6" />
+        {[[30, 8], [58, 36], [86, 8]].map(([x, y]) => (
+          <g key={x}>
+            <line x1={x - 6} y1={y} x2={x - 6} y2={y + 16} stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+            <line x1={x + 6} y1={y} x2={x + 6} y2={y + 16} stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+            <line x1={x - 6} y1={y} x2={x + 6} y2={y} stroke="currentColor" stroke-width="1.5" />
+          </g>
+        ))}
+        <circle cx="6" cy="44" r="4.5" fill="currentColor" />
+      </svg>
+    )
   const starts = mode === 'classic' ? [8, 26, 44] : mode === 'mass' ? [8, 8, 8] : [8, 20, 34]
   const ends = mode === 'classic' ? [52, 70, 88] : mode === 'mass' ? [70, 84, 62] : [88, 88, 88]
   return (

@@ -7,6 +7,7 @@ import { exportXlsx, shareWhatsApp } from '../device/share'
 import { Icon } from '../components/Icon'
 import { TapLog } from '../components/TapLog'
 import { SessionInfo } from '../components/SessionInfo'
+import { PenaltySheet } from '../components/PenaltySheet'
 
 /** Résultats d'une séance. Sans `store` : séance passée, consultée depuis l'historique (lecture seule). */
 export function Results({ store, session, onBack, onEditMeta, highlight }: {
@@ -23,6 +24,8 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
   const [msg, setMsg] = useState('')
   const [log, setLog] = useState(false)
   const [info, setInfo] = useState(false)
+  const [penId, setPenId] = useState<string | null>(null)
+  const slalom = session.slalom
 
   const excel = async () => {
     try {
@@ -62,6 +65,7 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
         <p class="px res-mode">Poursuite · classement à l'arrivée{session.pursuit?.fromTitle ? ` · réf. ${session.pursuit.fromTitle}` : ''}</p>
       )}
       {session.mode === 'mass' && <p class="px res-mode">Mass start · départ commun</p>}
+      {slalom && <p class="px res-mode">Slalom · {slalom.gates} portes · touche 2 s, porte manquée 50 s</p>}
       {session.comment && <p class="px res-comment">« {session.comment} »</p>}
 
       <div class="cols label" style={{ fontSize: 12 }}>
@@ -71,7 +75,8 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
       <ol class={`scroll ranking ${rows.length > 8 ? 'dense' : ''}`}>
         {rows.map((r) => {
           const expanded = open === r.athlete.id
-          const multi = r.runs.length > 1 || r.runs.some((x) => x.splits.length > 0)
+          const multi = r.runs.length > 1 || r.runs.some((x) => x.splits.length > 0) || (!!slalom && r.runs.length > 0)
+          const bestRun = r.runs.find((x) => x.time === r.best)
           return (
             <li key={r.athlete.id} class={`${r.rank === 1 ? 'first' : ''} ${highlight?.(r.athlete) ? 'me-row' : ''}`}>
               <button
@@ -82,7 +87,7 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
                 <span class="rk">{r.rank ?? '–'}</span>
                 <span style={{ minWidth: 0 }}>
                   <span class="nm">{r.athlete.bib !== undefined && <span class="bibn mono">{r.athlete.bib}</span>}{r.athlete.name}</span>
-                  <span class="sub">{r.runs.length} passage{r.runs.length > 1 ? 's' : ''}</span>
+                  <span class="sub">{r.runs.length} passage{r.runs.length > 1 ? 's' : ''}{slalom && bestRun ? ` · ${bestRun.pen ? `+${bestRun.pen} s` : '0 pén.'}` : ''}</span>
                 </span>
                 <span>
                   <span class="tm">{r.best !== undefined ? fmtDuration(r.best) : 'Pas de temps'}</span>
@@ -99,6 +104,17 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
                         {run.time === r.best && r.runs.length > 1 && <span class="badge">MEILLEUR</span>}
                         <span class="mono">{fmtDuration(run.time)}</span>
                       </div>
+                      {slalom && (
+                        <div class="run-pen mono">
+                          <span>{fmtDuration(run.raw)} + {run.pen} s</span>
+                          {(() => {
+                            const p = slalom.penalties?.[run.finishId] ?? []
+                            const list = p.map((v, g) => (v ? `porte ${g + 1} +${v} s` : '')).filter(Boolean)
+                            return <span class="pen-gates">{list.length ? list.join(' · ') : 'sans pénalité'}</span>
+                          })()}
+                          {store && <button class="link-sm" onClick={() => setPenId(r.athlete.id)}>Pénalités</button>}
+                        </div>
+                      )}
                       {run.splits.length > 0 && (
                         <div class="run-splits mono">
                           {run.splits.map((sp, j) => <span key={j}>INT{j + 1} {fmtDuration(sp)}</span>)}
@@ -125,6 +141,10 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
             setInfo(false)
           }}
         />
+      )}
+
+      {penId && store && (
+        <PenaltySheet session={session} athleteId={penId} onPenalty={store.setPenalty} onClose={() => setPenId(null)} />
       )}
 
       {log && store && <TapLog store={store} session={session} onClose={() => setLog(false)} />}

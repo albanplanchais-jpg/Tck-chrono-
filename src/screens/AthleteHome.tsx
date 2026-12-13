@@ -53,7 +53,7 @@ export function AthleteHome({ user }: { user: User }) {
     () =>
       sessions.map((s) => {
         const a = s.athletes.find(isMe)
-        const r = a ? computeAthlete(a, s.taps) : undefined
+        const r = a ? computeAthlete(a, s.taps, s.slalom?.penalties) : undefined
         const rk = a ? ranking(s).find((x) => x.athlete.id === a.id) : undefined
         return { s, best: r?.best, runs: r?.runs.length ?? 0, rank: rk?.rank, of: ranking(s).filter((x) => x.rank).length }
       }),

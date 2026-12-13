@@ -38,7 +38,7 @@ export function athleteStats(group: Athlete[], sessions: Session[]): AthleteStat
       for (const s of sorted) {
         const inSession = s.athletes.find((x) => sameAthlete(x, athlete))
         if (!inSession) continue
-        const r = computeAthlete(inSession, s.taps)
+        const r = computeAthlete(inSession, s.taps, s.slalom?.penalties)
         if (!r.runs.length) continue
         history.push({ session: s, best: r.best, runs: r.runs.map((x) => x.time), splits: r.runs.map((x) => x.splits) })
       }
@@ -81,7 +81,7 @@ export function courseStats(courseId: string, sessions: Session[], group: Athlet
   let passages = 0
   for (const s of on)
     for (const a of s.athletes) {
-      const r = computeAthlete(a, s.taps)
+      const r = computeAthlete(a, s.taps, s.slalom?.penalties)
       passages += r.runs.length
       if (r.best === undefined) continue
       // Même athlète d'une séance à l'autre : même id, sinon même nom.

@@ -78,7 +78,7 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
     const optional: Record<string, unknown> = {
       title: s.title ?? null, comment: s.comment ?? null, general: s.general ?? null, course_id: s.courseId ?? null,
       coach_name: coachName.current,
-      mode: s.mode ?? null, pursuit: s.pursuit ?? null
+      mode: s.mode ?? null, pursuit: s.pursuit ?? null, slalom: s.slalom ?? null
     }
     for (const [k, v] of Object.entries(optional)) if (!missing.current.has(k)) row[k] = v
     let { error } = await supabase.from('sessions').upsert(row)

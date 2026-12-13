@@ -13,19 +13,21 @@ export function resultsText(s: Session): string {
     if (!r.rank) return `–  ${who} · pas de temps`
     const gap = r.gap ? `  (${fmtGap(r.gap)})` : ''
     const detail =
-      r.runs.length > 1 || r.runs.some((x) => x.splits.length)
+      r.runs.length > 1 || r.runs.some((x) => x.splits.length) || s.slalom
         ? r.runs.map((run, i) => {
             const star = r.runs.length > 1 && run.time === r.best ? ' ★' : ''
             const inters = run.splits.length ? ` · ${run.splits.map((x, j) => `int${j + 1} ${fmtDuration(x)}`).join(' · ')}` : ''
             const label = r.runs.length > 1 ? `P${i + 1} ` : ''
-            return `\n     ${label}${fmtDuration(run.time)}${star}${inters}`
+            const pen = s.slalom ? ` (${fmtDuration(run.raw)} + ${run.pen} s)` : ''
+            return `\n     ${label}${fmtDuration(run.time)}${pen}${star}${inters}`
           }).join('')
         : ''
     return `${r.rank}. *${who}* — ${fmtDuration(r.best!)}${gap}${detail}`
   })
   const head = s.title ? `*${s.title}* · ${fmtDate(s.createdAt)}` : `*TCK Chrono* · ${fmtDate(s.createdAt)}`
   const comment = s.comment ? `\n_${s.comment}_` : ''
-  return `${head}${comment}\n\n${lines.join('\n')}`
+  const sl = s.slalom ? `\nSlalom · ${s.slalom.gates} portes · touche 2 s, manquée 50 s` : ''
+  return `${head}${sl}${comment}\n\n${lines.join('\n')}`
 }
 
 /** Ouvre WhatsApp sans quitter l'app (nouvel onglet ; repli si les fenêtres sont bloquées). */
@@ -66,6 +68,7 @@ export function resultsSheets(s: Session) {
   const passages: Cell[][] = [[
     'Dossard', 'Athlète', 'Passage',
     ...inter.flatMap((h) => [h, `Écart ${h.toLowerCase()}`]),
+    ...(s.slalom ? ['Temps brut', 'Pénalités (s)', 'Portes pénalisées'] : []),
     'Temps', 'Temps (s)', 'Écart au 1er', 'Écart à son meilleur', 'Meilleur'
   ]]
   for (const r of rank)
@@ -78,6 +81,13 @@ export function resultsSheets(s: Session) {
           const v = run.splits[j]
           return [v !== undefined ? fmtDuration(v, 2) : null, v !== undefined && bestSplit[j] !== undefined ? gapCell(v - bestSplit[j]!) : null]
         }),
+        ...(s.slalom
+          ? [
+              fmtDuration(run.raw, 2),
+              run.pen,
+              (s.slalom.penalties?.[run.finishId] ?? []).map((v, g) => (v ? `${g + 1}:${v}` : '')).filter(Boolean).join(' ') || null
+            ]
+          : []),
         fmtDuration(run.time, 2),
         sec(run.time),
         lead !== undefined ? gapCell(run.time - lead) : null,
@@ -89,12 +99,13 @@ export function resultsSheets(s: Session) {
     ['Séance', s.title ?? 'Séance'],
     ['Date', new Date(s.createdAt).toLocaleString('fr-FR')],
     ['Commentaire', s.comment ?? null],
+    ...(s.slalom ? [['Slalom', `${s.slalom.gates} portes · touche 2 s, porte manquée 50 s`] as Cell[]] : []),
     ['Athlètes classés', rank.filter((r) => r.rank).length],
     ['Passages', rank.reduce((x, r) => x + r.runs.length, 0)]
   ]
   return [
     { name: 'Classement', rows: classement, widths: [7, 9, 22, 15, 13, 10, 12, 10] },
-    { name: 'Passages', rows: passages, widths: [9, 22, 9, ...inter.flatMap(() => [12, 12]), 12, 11, 13, 16, 10] },
+    { name: 'Passages', rows: passages, widths: [9, 22, 9, ...inter.flatMap(() => [12, 12]), ...(s.slalom ? [12, 13, 22] : []), 12, 11, 13, 16, 10] },
     { name: 'Séance', rows: infos, widths: [18, 60] }
   ]
 }

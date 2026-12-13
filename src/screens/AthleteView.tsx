@@ -44,7 +44,8 @@ export function AthleteView({ code }: { code: string }) {
           endedAt: r.ended_at ? Date.parse(r.ended_at) : undefined,
           splits: r.splits,
           athletes: r.athletes ?? [],
-          taps: r.taps ?? []
+          taps: r.taps ?? [],
+          ...((r as any).slalom ? { slalom: (r as any).slalom } : {})
         })
         setStatus('ok')
         setLastSeen(Date.now())

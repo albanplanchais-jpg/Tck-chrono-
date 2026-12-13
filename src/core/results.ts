@@ -3,7 +3,14 @@ import type { Athlete, Kind, Session, Tap } from './model'
 export interface Run {
   start: number
   finish: number
+  /** Temps retenu = temps brut + pénalités (slalom). */
   time: number
+  /** Temps brut, sans pénalités. */
+  raw: number
+  /** Pénalités du passage, en secondes (slalom). */
+  pen: number
+  /** Tap d'arrivée (clé des pénalités). */
+  finishId: string
   /** Temps intermédiaires, en ms depuis le départ. */
   splits: number[]
 }
@@ -24,7 +31,10 @@ export interface Ranked extends AthleteResult {
 const active = (taps: Tap[]) => taps.filter((t) => !t.voided && t.athleteId && t.kind)
 
 /** Associe chaque départ à l'arrivée suivante (inters entre les deux), par athlète. */
-export function computeAthlete(athlete: Athlete, taps: Tap[]): AthleteResult {
+export type Penalties = Record<string, number[]> | undefined
+export const penOf = (pen: Penalties, finishId: string) => (pen?.[finishId] ?? []).reduce((n, x) => n + (x || 0), 0)
+
+export function computeAthlete(athlete: Athlete, taps: Tap[], penalties?: Penalties): AthleteResult {
   const mine = active(taps)
     .filter((t) => t.athleteId === athlete.id)
     .sort((a, b) => a.t - b.t)
@@ -40,7 +50,8 @@ export function computeAthlete(athlete: Athlete, taps: Tap[]): AthleteResult {
     } else if (tap.kind === 'split') {
       splits.push(tap.t - open)
     } else {
-      runs.push({ start: open, finish: tap.t, time: tap.t - open, splits })
+      const pen = penOf(penalties, tap.id)
+      runs.push({ start: open, finish: tap.t, raw: tap.t - open, pen, time: tap.t - open + pen * 1000, finishId: tap.id, splits })
       open = undefined
       splits = []
     }
@@ -49,13 +60,13 @@ export function computeAthlete(athlete: Athlete, taps: Tap[]): AthleteResult {
   return { athlete, runs, best, openStart: open, openSplits: open === undefined ? [] : splits }
 }
 
-export function computeAll(session: Pick<Session, 'athletes' | 'taps'>): AthleteResult[] {
-  return session.athletes.map((a) => computeAthlete(a, session.taps))
+export function computeAll(session: Pick<Session, 'athletes' | 'taps' | 'slalom'>): AthleteResult[] {
+  return session.athletes.map((a) => computeAthlete(a, session.taps, session.slalom?.penalties))
 }
 
 /** État de chaque athlète juste avant un tap (ce tap exclu) — sert à proposer départ / inter / arrivée. */
 export function stateAt(session: Session, tap: Tap): AthleteResult[] {
-  return computeAll({ athletes: session.athletes, taps: session.taps.filter((x) => x.id !== tap.id && x.t <= tap.t) })
+  return computeAll({ athletes: session.athletes, taps: session.taps.filter((x) => x.id !== tap.id && x.t <= tap.t), slalom: session.slalom })
 }
 
 /** Ce qu'un tap devrait être pour cet athlète si le coach ne force rien. */

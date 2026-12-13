@@ -24,7 +24,7 @@ export function AthleteFix({ store, session, athleteId, onClose, onDone }: Props
   const athlete = session.athletes.find((a) => a.id === athleteId)!
   const splits = session.splits ?? 0
   const kinds: Kind[] = splits > 0 ? ['start', 'split', 'finish'] : ['start', 'finish']
-  const res = useMemo(() => computeAthlete(athlete, session.taps), [athlete, session.taps])
+  const res = useMemo(() => computeAthlete(athlete, session.taps, session.slalom?.penalties), [athlete, session.taps])
 
   const taps = useMemo(
     () =>
