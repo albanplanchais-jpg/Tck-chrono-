@@ -25,6 +25,9 @@ export function frError(e: unknown): string {
   if (/User already registered/i.test(m)) return 'Un compte existe déjà avec cet e-mail : connecte-toi.'
   if (/Password should be at least/i.test(m)) return 'Mot de passe trop court (6 caractères minimum).'
   if (/rate limit/i.test(m)) return 'Trop de tentatives, réessaie dans quelques minutes.'
-  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'Pas de connexion internet.'
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(m))
+    return navigator.onLine
+      ? 'Serveur injoignable pour le moment (le serveur est peut-être en pause). Réessaie dans un instant ; tes chronos restent enregistrés sur le téléphone.'
+      : 'Pas de connexion internet.'
   return m
 }
