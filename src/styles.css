@@ -1472,3 +1472,17 @@ a.btn { text-decoration: none; color: inherit; }
 .setup .recents .chips { padding-bottom: 6px; }
 
 .chip.all { background: linear-gradient(180deg, #fff, #ececef); color: var(--black); box-shadow: var(--clear-edge); }
+/* — Résultats : noms en entier — */
+.rank-row { grid-template-columns: 46px minmax(0, 1fr) auto 22px; column-gap: 10px; height: 72px; }
+.rank-row .rk { font-size: 34px; }
+.rank-row .nm { font-size: 19px; }
+.rank-row .tm { font-size: 21px; }
+.rank-row.nt .tm { font-family: var(--mono); font-size: 18px; color: var(--g4); }
+.ranking li.first .gp { letter-spacing: .02em; }
+.ranking.dense .rank-row { grid-template-columns: 38px minmax(0, 1fr) auto 20px; }
+/* Type de séance : la carte de la dernière fois est mise en avant (plus forcément la 1re). */
+.mode-card:first-child:not(.is-last) { background: var(--glass); color: var(--white); box-shadow: var(--glass-edge), var(--glass-shadow); }
+.mode-card:first-child:not(.is-last) small { color: #bbb; }
+.mode-card.is-last { background: linear-gradient(180deg, #fff, #ececef); color: var(--black); box-shadow: var(--clear-edge); }
+.mode-card.is-last small { color: #444; }
+.mc-last { font-style: normal; align-self: flex-start; padding: 2px 8px; border-radius: 999px; background: var(--black); color: var(--white); font-size: 11px; font-weight: 800; }

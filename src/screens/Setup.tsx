@@ -67,7 +67,10 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
     title.trim() || null
   ].filter(Boolean).join(' · ')
 
+  // Type utilisé la dernière fois : mis en avant au prochain choix.
+  const lastMode = (() => { try { return (localStorage.getItem('tck-last-mode') as UIMode | null) ?? 'classic' } catch { return 'classic' } })()
   const begin = () => {
+    try { if (mode) localStorage.setItem('tck-last-mode', mode) } catch { /* stockage bloqué */ }
     if (mode === 'pursuit') {
       const src = sessions.find((x) => x.id === fromId)
       store.start(plan.map((e) => ({ ...e.athlete, withPrev: undefined })), splits, title, comment, courseId, {
@@ -119,9 +122,10 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           </header>
           <div class="mode-cards">
             {MODES.map((m) => (
-              <button key={m.id} class="mode-card" onClick={() => setMode(m.id)}>
+              <button key={m.id} class={`mode-card ${m.id === lastMode ? 'is-last' : ''}`} onClick={() => setMode(m.id)}>
                 <ModeArt mode={m.id} />
                 <span class="mc-text">
+                  {m.id === lastMode && <i class="mc-last">Comme la dernière fois</i>}
                   <b>{LABEL[m.id]}</b>
                   <small>{m.help}</small>
                 </span>

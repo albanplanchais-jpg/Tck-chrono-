@@ -327,7 +327,7 @@ export function KeeperView({ token }: { token: string }) {
             <Icon name="check" />
           </div>
         ) : r.roles.includes('start') && nextUp.length > 0 ? null : (
-          <div class="last">SÉANCE DE {fmtHM(Date.parse(r.created_at))} · LOGO, PUIS LIGNE</div>
+          <p class="hint-line">Touchez le <b>logo</b>, puis la ligne de l'athlète.<span>Séance de {fmtHM(Date.parse(r.created_at))} · toucher un temps pour une pénalité</span></p>
         )}
       </div>
 

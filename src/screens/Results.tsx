@@ -105,10 +105,10 @@ export function Results({ store, session, onBack, onEditMeta, highlight, author 
                 <span class="rk">{r.rank ?? '–'}</span>
                 <span style={{ minWidth: 0 }}>
                   <span class="nm">{r.athlete.bib !== undefined && <span class="bibn mono">{r.athlete.bib}</span>}{r.athlete.name}</span>
-                  <span class="sub">{r.runs.length} passage{r.runs.length > 1 ? 's' : ''}{slalom && bestRun ? ` · ${bestRun.pen ? `+${bestRun.pen} s` : '0 pén.'}` : ''}</span>
+                  <span class="sub">{r.runs.length ? `${r.runs.length} passage${r.runs.length > 1 ? 's' : ''}` : 'Pas de temps'}{bestRun?.pen ? ` · +${bestRun.pen} s pén.` : slalom && bestRun ? ' · 0 pén.' : ''}</span>
                 </span>
                 <span>
-                  <span class="tm">{r.best !== undefined ? fmtDuration(r.best) : 'Pas de temps'}</span>
+                  <span class="tm">{r.best !== undefined ? fmtDuration(r.best) : '—'}</span>
                   {r.gap !== undefined && <span class="gp">{r.gap === 0 ? 'EN TÊTE' : fmtGap(r.gap)}</span>}
                 </span>
                 <span class="chev">{multi && <Icon name={expanded ? 'up' : 'down'} size={20} />}</span>
