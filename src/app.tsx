@@ -19,6 +19,7 @@ import { TabBar, type Tab } from './components/TabBar'
 import { useLicensees } from './ffck/store'
 import { AthleteHome } from './screens/AthleteHome'
 import { SessionHome } from './screens/SessionHome'
+import { exitDemo, isDemo } from './demo'
 
 /** /s/CODE → page athlète (sans compte). */
 const athleteCode = location.pathname.match(/^\/s\/([A-Za-z0-9]{6})\/?$/)?.[1]?.toUpperCase()
@@ -163,7 +164,13 @@ function CoachApp() {
     )
 
   return (
-    <div class="shell">
+    <div class={`shell ${isDemo ? 'demo' : ''}`}>
+      {isDemo && (
+        <div class="demo-bar" role="status">
+          <span><b>Mode test</b> · données d'exemple, rien n'est envoyé</span>
+          <button onClick={exitDemo}>Quitter</button>
+        </div>
+      )}
       {screen}
       <TabBar tab={viewing && tab === 'session' ? 'history' : tab} onChange={go} />
     </div>

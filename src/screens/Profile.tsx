@@ -5,6 +5,8 @@ import { summarize, totals } from '../core/stats'
 import { useSettings } from '../store/settings'
 import { updateProfile } from '../cloud/history'
 import { signOut } from '../cloud/auth'
+import { exitDemo, isDemo } from '../demo'
+import { seedDemo } from '../demoSeed'
 import { frError } from '../cloud/supabase'
 import { exportAllXlsx } from '../device/share'
 import { SessionItem } from '../components/SessionItem'
@@ -102,6 +104,12 @@ export function Profile({ user, group, sessions, onOpenSession, onAllSessions, o
           {user && <button class="btn outline" onClick={() => setEditing(true)}>Modifier le profil</button>}
           <button class="link" onClick={exportAll}>Exporter toutes mes séances</button>
           {user && <button class="link dim" onClick={signOut}>Se déconnecter</button>}
+          {isDemo && (
+            <>
+              <button class="btn outline" onClick={() => seedDemo(true).then(() => location.reload())}>Remettre les données d'exemple</button>
+              <button class="link dim" onClick={exitDemo}>Quitter le mode test</button>
+            </>
+          )}
           <p class="version mono">TCK Chrono · v1.1</p>
         </section>
       </div>

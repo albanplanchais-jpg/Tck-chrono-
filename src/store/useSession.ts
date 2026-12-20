@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { uid, type Athlete, type Kind, type Session, type Tap } from '../core/model'
 import { get, set } from 'idb-keyval'
 import { cloudEnabled, newCode } from '../cloud/supabase'
+import { storeKey } from '../demo'
 import { archive, loadRoster, loadSession, saveRoster, saveSession } from './db'
 
 export function useSessionStore() {
@@ -14,7 +15,7 @@ export function useSessionStore() {
   const loaded = useRef(false)
 
   useEffect(() => {
-    Promise.all([loadSession(), loadRoster(), get<number>('splits')]).then(([s, r, sp]) => {
+    Promise.all([loadSession(), loadRoster(), get<number>(storeKey('splits'))]).then(([s, r, sp]) => {
       setSession(s)
       setRoster(r)
       setLastSplits(sp ?? 0)
@@ -42,7 +43,7 @@ export function useSessionStore() {
       extra: Pick<Session, 'mode' | 'pursuit' | 'slalom'> = {}
     ) => {
       setLastSplits(splits)
-      set('splits', splits)
+      set(storeKey('splits'), splits)
       const clean = athletes.map(({ withPrev: _w, ...a }) => a)
       const next = [...clean, ...roster.filter((a) => !athletes.some((x) => x.name.toLowerCase() === a.name.toLowerCase()))].slice(0, 200)
       setRoster(next)

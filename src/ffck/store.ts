@@ -3,6 +3,7 @@ import { get, set } from 'idb-keyval'
 import { gunzipSync, strFromU8 } from 'fflate'
 import { supabase } from '../cloud/supabase'
 import { accessToken } from '../cloud/links'
+import { storeKey } from '../demo'
 import { buildIndex, type Licensee } from './search'
 
 /**
@@ -11,7 +12,7 @@ import { buildIndex, type Licensee } from './search'
  * meta.json en ligne ; si une version plus récente existe, on télécharge le fichier,
  * on le vérifie, et seulement alors on remplace la copie locale.
  */
-const KEY = 'ffck-licencies'
+const KEY = storeKey('ffck-licencies')
 
 interface Stored { version: string; count: number; rows: Licensee[]; checkedAt: number }
 interface Meta { version: string; count: number; active: number; bytes: number; sha256: string }

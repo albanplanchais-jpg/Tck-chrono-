@@ -1,7 +1,9 @@
 import { get, set } from 'idb-keyval'
 import type { Athlete, Course, Session } from '../core/model'
+import { storeKey } from '../demo'
 
-const K = { session: 'session', roster: 'roster', history: 'history', courses: 'courses' }
+// Mode test : clés préfixées « demo: », jamais mélangées aux vraies données.
+const K = { session: storeKey('session'), roster: storeKey('roster'), history: storeKey('history'), courses: storeKey('courses') }
 
 export const loadSession = () => get<Session>(K.session)
 export const saveSession = (s: Session | undefined) => set(K.session, s)

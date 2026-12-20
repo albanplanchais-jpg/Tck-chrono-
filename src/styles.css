@@ -1277,3 +1277,11 @@ a.btn { text-decoration: none; color: inherit; }
 .run-pen .link-sm { margin-left: auto; font-family: var(--font); font-size: 13px; font-weight: 800; color: var(--white); text-decoration: underline; }
 .runs .run-pen { font-size: 13px; font-weight: 600; line-height: 1.4; }
 .runs .run-pen .pen-gates { font-size: 12px; }
+
+/* ——— Mode test ——— */
+.demo-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(env(safe-area-inset-top) + 6px) var(--pad) 6px; background: var(--white); color: var(--black); font-size: 13px; }
+.demo-bar button { min-height: 32px; padding: 0 14px; border-radius: 999px; background: var(--black); color: var(--white); font-size: 13px; font-weight: 800; }
+.shell.demo > .screen { padding-top: 14px; }
+.test-access { display: block; margin: 18px auto 0; height: 44px; }
+.test-form { margin-top: 22px; padding-top: 18px; border-top: .5px solid rgba(255,255,255,.15); }
+.test-note { font-size: 13px; line-height: 1.45; margin: 0; }

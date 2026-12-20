@@ -1,3 +1,4 @@
+import { checkDemoCode, enterDemo } from '../demo'
 import { useState } from 'preact/hooks'
 import { frError } from '../cloud/supabase'
 import { resetPassword, signIn, signUp } from '../cloud/auth'
@@ -96,7 +97,32 @@ export function Login() {
           </button>
           {mode === 'in' && <button class="link" onClick={forgot}>Mot de passe oublié</button>}
         </div>
+
+        <TestAccess />
       </div>
     </div>
   )
 }
+
+/** « Accès test » : avec le code, ouvre le mode test (sans compte, données d'exemple sur ce téléphone). */
+function TestAccess() {
+  const [open, setOpen] = useState(false)
+  const [code, setCode] = useState('')
+  const [bad, setBad] = useState(false)
+  if (!open) return <button class="link dim test-access" onClick={() => setOpen(true)}>Accès test</button>
+  return (
+    <form
+      class="login-form test-form"
+      onSubmit={(e) => { e.preventDefault(); if (checkDemoCode(code)) enterDemo(); else setBad(true) }}
+    >
+      <label>
+        <span class="label">Code d'accès test</span>
+        <input value={code} onInput={(e) => { setCode((e.target as HTMLInputElement).value); setBad(false) }} autocapitalize="characters" autocomplete="off" autoFocus />
+      </label>
+      {bad && <p class="form-msg err" role="alert">Code incorrect.</p>}
+      <p class="muted test-note">Mode test : l'app fonctionne sans compte, avec des athlètes, parcours et séances d'exemple. Tes vraies données ne sont pas touchées.</p>
+      <button class="btn outline" type="submit" disabled={!code.trim()}>Entrer en mode test</button>
+    </form>
+  )
+}
+
