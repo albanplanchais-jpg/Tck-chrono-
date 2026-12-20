@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks'
 import type { User } from '@supabase/supabase-js'
 import type { Athlete, Course, Session } from '../core/model'
 import { athleteCourseBests, sameAthlete } from '../core/stats'
-import { computeAthlete, ranking } from '../core/results'
+import { ranking, resultOf } from '../core/results'
 import { fmtDay, fmtDuration } from '../core/format'
 import { frError, supabase } from '../cloud/supabase'
 import { signOut } from '../cloud/auth'
@@ -53,7 +53,7 @@ export function AthleteHome({ user }: { user: User }) {
     () =>
       sessions.map((s) => {
         const a = s.athletes.find(isMe)
-        const r = a ? computeAthlete(a, s.taps, s.slalom?.penalties) : undefined
+        const r = a ? resultOf(a, s) : undefined
         const rk = a ? ranking(s).find((x) => x.athlete.id === a.id) : undefined
         return { s, best: r?.best, runs: r?.runs.length ?? 0, rank: rk?.rank, of: ranking(s).filter((x) => x.rank).length }
       }),

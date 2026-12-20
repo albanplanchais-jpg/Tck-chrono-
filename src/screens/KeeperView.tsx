@@ -1,29 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { KIND_LABEL, uid, type Kind, type Session, type Tap } from '../core/model'
-import { autoKind, computeAll, type AthleteResult } from '../core/results'
+import { KIND_LABEL, uid, type Kind, type Penalty, type Session, type Tap } from '../core/model'
+import { autoKind, computeAll, nextManche, ordinal, type AthleteResult } from '../core/results'
 import { fmtClock, fmtDuration, fmtHM } from '../core/format'
 import { frError, supabase } from '../cloud/supabase'
-import { clockPrecision, onClockChange, serverNow, syncClock, toServer } from '../cloud/clock'
+import { clockPrecision, holdClock, onClockChange, serverNow, syncClock, toServer } from '../cloud/clock'
 import { useNow } from '../device/useNow'
 import { useWakeLock } from '../device/wakeLock'
 import { tapFeedback } from '../device/feedback'
 import { Icon } from '../components/Icon'
-import { waveOf } from '../core/startOrder'
+import { waveOf, waves } from '../core/startOrder'
+import { PenaltySheet } from '../components/PenaltySheet'
+import { StartCountdown } from '../components/StartCountdown'
+import { racePing, useRacePing } from '../cloud/realtime'
+import { penaltyFrom } from '../cloud/sync'
 
 interface Row {
   code: string; created_at: string; ended_at: string | null; splits: number
   athletes: Session['athletes']; taps: Session['taps']; roles: Kind[]; timer_id: string; timer_name: string | null
+  manches?: number | null; rank_mode?: Session['rankMode'] | null; slalom?: Session['slalom'] | null; penalties?: any[] | null
 }
 interface Mine { tap: Tap; sent: boolean }
+interface MinePen { pen: Penalty; sent: boolean }
+interface MineVoid { tapId: string; sent: boolean; at: number }
+interface Saved { name?: string; mine: Mine[]; pens?: MinePen[]; voids?: MineVoid[] }
 
 const SHORT: Record<Kind, string> = { start: 'DÉP', split: 'INT', finish: 'ARR' }
 const eventTime = (e: Event) => toServer(performance.timeOrigin + e.timeStamp)
 
 const store = (token: string) => ({
-  load: (): { name?: string; mine: Mine[] } => {
+  load: (): Saved => {
     try { return JSON.parse(localStorage.getItem(`tck-keeper-${token}`) ?? '{"mine":[]}') } catch { return { mine: [] } }
   },
-  save: (v: { name?: string; mine: Mine[] }) => { try { localStorage.setItem(`tck-keeper-${token}`, JSON.stringify(v)) } catch {} }
+  save: (v: Saved) => { try { localStorage.setItem(`tck-keeper-${token}`, JSON.stringify(v)) } catch {} }
 })
 
 /** Écran d'un chronométreur invité : seulement ses boutons (départ / inter / arrivée). */
@@ -35,6 +43,13 @@ export function KeeperView({ token }: { token: string }) {
   const [name, setName] = useState(() => st.load().name ?? '')
   const [nameInput, setNameInput] = useState('')
   const [mine, setMine] = useState<Mine[]>(() => st.load().mine ?? [])
+  // Pénalités (tous rôles) et réinitialisations de départ (rôle départ) : file d'envoi, comme les taps.
+  const [pens, setPens] = useState<MinePen[]>(() => st.load().pens ?? [])
+  const [voids, setVoids] = useState<MineVoid[]>(() => st.load().voids ?? [])
+  const [penId, setPenId] = useState<string | null>(null)
+  const [resetId, setResetId] = useState<string | null>(null)
+  const [over, setOver] = useState<{ r: AthleteResult; t?: number } | null>(null)
+  const [cdActive, setCdActive] = useState(false)
   const [pending, setPending] = useState<number[]>([])
   const [toast, setToast] = useState<{ text: string; extra?: string; id: string } | null>(null)
   const [pressed, setPressed] = useState(false)
@@ -43,15 +58,17 @@ export function KeeperView({ token }: { token: string }) {
   const downAt = useRef(0)
   const toastTimer = useRef<number | undefined>(undefined)
 
-  useEffect(() => st.save({ name, mine }), [name, mine])
+  useEffect(() => st.save({ name, mine, pens, voids }), [name, mine, pens, voids])
   useEffect(() => { syncClock(); return onClockChange(() => force((x) => x + 1)) }, [])
 
-  // Séance en direct (toutes les 2 s).
+  // Séance en direct (toutes les 2 s, et tout de suite sur signal temps réel).
+  const reload = useRef<() => void>(() => {})
   useEffect(() => {
     if (!supabase) return setStatus('error')
     let stop = false
     let t: number
     const load = async () => {
+      clearTimeout(t)
       const { data, error } = await supabase!.rpc('timer_session', { p_token: token })
       if (stop) return
       if (error) setStatus((s) => (s === 'ok' ? 'ok' : 'error'))
@@ -65,28 +82,43 @@ export function KeeperView({ token }: { token: string }) {
       }
       t = window.setTimeout(load, 2000)
     }
+    reload.current = load
     load()
     return () => { stop = true; clearTimeout(t) }
   }, [token])
+  useRacePing(row?.code, () => reload.current())
 
   // File d'envoi : tout tap non confirmé est renvoyé (réseau coupé, appli fermée…).
   const sending = useRef(false)
   const flush = async () => {
     if (sending.current || !supabase || !navigator.onLine) return
     const todo = mine.filter((m) => !m.sent)
-    if (!todo.length) return
+    const todoPens = pens.filter((m) => !m.sent)
+    const todoVoids = voids.filter((m) => !m.sent)
+    if (!todo.length && !todoPens.length && !todoVoids.length) return
     sending.current = true
+    let any = false
     for (const m of todo) {
       const { error } = await supabase.rpc('timer_tap', { p_token: token, p_tap: m.tap })
-      if (!error) setMine((list) => list.map((x) => (x.tap.id === m.tap.id && x.tap === m.tap ? { ...x, sent: true } : x)))
+      if (!error) { any = true; setMine((list) => list.map((x) => (x.tap.id === m.tap.id && x.tap === m.tap ? { ...x, sent: true } : x))) }
       else if (/droit|terminée|invalide/i.test(error.message)) {
         setMine((list) => list.map((x) => (x.tap.id === m.tap.id ? { ...x, sent: true } : x)))
         flash(frError(error), undefined, '')
       }
     }
+    for (const m of todoPens) {
+      const { error } = await supabase.rpc('timer_penalty', { p_token: token, p_pen: m.pen })
+      if (!error || /invalide/i.test(error.message)) { any = true; setPens((l) => l.map((x) => (x.pen === m.pen ? { ...x, sent: true } : x))) }
+      if (error && /invalide/i.test(error.message)) flash(frError(error), undefined, '')
+    }
+    for (const m of todoVoids) {
+      const { error } = await supabase.rpc('timer_void', { p_token: token, p_tap_id: m.tapId, p_voided: true })
+      if (!error || /droit|invalide/i.test(error.message)) { any = true; setVoids((l) => l.map((x) => (x.tapId === m.tapId ? { ...x, sent: true } : x))) }
+    }
     sending.current = false
+    if (any) { racePing(row?.code); reload.current() }
   }
-  useEffect(() => { flush() }, [mine])
+  useEffect(() => { flush() }, [mine, pens, voids])
   useEffect(() => {
     const on = () => { setOnline(true); flush(); syncClock() }
     const off = () => setOnline(false)
@@ -94,7 +126,7 @@ export function KeeperView({ token }: { token: string }) {
     window.addEventListener('offline', off)
     const i = setInterval(flush, 3000)
     return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); clearInterval(i) }
-  }, [mine])
+  }, [mine, pens, voids])
 
   const live = !!row && !row.ended_at
   const now = useNow(live)
@@ -103,11 +135,24 @@ export function KeeperView({ token }: { token: string }) {
   const session: Session | null = useMemo(() => {
     if (!row) return null
     const byId = new Map(row.taps.map((t) => [t.id, t]))
-    for (const m of mine) byId.set(m.tap.id, m.tap) // mes taps (même pas encore envoyés) font foi
-    return { id: row.code, code: row.code, createdAt: Date.parse(row.created_at), splits, athletes: row.athletes, taps: [...byId.values()] }
-  }, [row, mine])
+    // Mes taps pas encore envoyés font foi ; une fois envoyés, la version du serveur (corrections du coach) l'emporte.
+    for (const m of mine) if (!m.sent || !byId.has(m.tap.id)) byId.set(m.tap.id, m.tap)
+    // Mes réinitialisations de départ, même pas encore envoyées.
+    for (const v of voids) { const t = byId.get(v.tapId); if (t && !t.voided) byId.set(v.tapId, { ...t, voided: true, voidedBy: name, voidedAt: v.at }) }
+    const penById = new Map((row.penalties ?? []).map((p) => { const x = penaltyFrom(p); return [x.id, x] as const }))
+    for (const m of pens) { const cur = penById.get(m.pen.id); if (!m.sent || !cur || m.pen.updatedAt > cur.updatedAt) penById.set(m.pen.id, m.pen) }
+    return {
+      id: row.code, code: row.code, createdAt: Date.parse(row.created_at), splits, athletes: row.athletes, taps: [...byId.values()],
+      penalties: [...penById.values()],
+      ...(row.manches && row.manches > 1 ? { manches: row.manches, rankMode: row.rank_mode ?? 'best' } : {}),
+      ...(row.slalom ? { slalom: row.slalom } : {})
+    }
+  }, [row, mine, pens, voids, name])
   const results = useMemo(() => (session ? computeAll(session) : []), [session])
   const idle = results.filter((r) => r.openStart === undefined)
+  // Horloge commune figée tant que quelqu'un est sur l'eau.
+  const onWater = results.some((r) => r.openStart !== undefined)
+  useEffect(() => { holdClock(onWater) }, [onWater])
   const unsent = mine.filter((m) => !m.sent).length
 
   const flash = (text: string, extra: string | undefined, id: string) => {
@@ -129,11 +174,14 @@ export function KeeperView({ token }: { token: string }) {
     roles.includes(k) &&
     (k === 'start' ? r.openStart === undefined : r.openStart !== undefined && (k !== 'split' || r.openSplits.length < splits))
 
-  const record = (r: AthleteResult, k: Kind) => {
+  const manches = session?.manches ?? 0
+  const record = (r: AthleteResult, k: Kind, at?: number, force = false) => {
     if (!canDo(r, k)) return
-    const t = pending[0] ?? (downAt.current || serverNow())
-    if (pending.length) setPending((p) => p.slice(1))
-    else tapFeedback()
+    // Plusieurs manches : alerte si l'athlète les a déjà toutes courues.
+    if (k === 'start' && manches && r.runs.length >= manches && !force) return setOver({ r, t: at })
+    const t = at ?? pending[0] ?? (downAt.current || serverNow())
+    if (at === undefined && pending.length) setPending((p) => p.slice(1))
+    else if (at === undefined) tapFeedback()
     // Départ : toute la vague part ensemble.
     const mates =
       k === 'start' && session
@@ -141,8 +189,8 @@ export function KeeperView({ token }: { token: string }) {
         : [r]
     const taps: Tap[] = mates.map((x) => ({ id: uid(), t, athleteId: x.athlete.id, kind: k, by: name }))
     add(taps)
-    const label = k === 'split' ? `INTER ${r.openSplits.length + 1}` : KIND_LABEL[k]
-    flash(`${mates.map((x) => x.athlete.name).join(' + ')} — ${label}`, k !== 'start' && r.openStart !== undefined ? fmtDuration(t - r.openStart) : fmtClock(t), taps.map((x) => x.id).join(','))
+    const label = k === 'split' ? `INTER ${r.openSplits.length + 1}` : k === 'start' && manches > 1 ? `DÉPART · MANCHE ${r.runs.length + 1}` : KIND_LABEL[k]
+    flash(`${mates.map((x) => (x.athlete.bib !== undefined ? `${x.athlete.bib} ${x.athlete.name}` : x.athlete.name)).join(' + ')} — ${label}`, k !== 'start' && r.openStart !== undefined ? fmtDuration(t - r.openStart) : fmtClock(t), taps.map((x) => x.id).join(','))
   }
 
   const massStart = () => {
@@ -153,6 +201,32 @@ export function KeeperView({ token }: { token: string }) {
     add(taps)
     flash(`${idle.length} athlètes — DÉPART`, fmtClock(t), taps.map((x) => x.id).join(','))
   }
+
+  /** Réinitialiser le départ d'un athlète en course : départ et inters du passage en cours annulés (tracé sur le serveur). */
+  const resetStart = (athleteId: string) => {
+    if (!session) return
+    const list = session.taps.filter((t) => !t.voided && t.athleteId === athleteId && t.kind).sort((a, b) => a.t - b.t)
+    let open: Tap | undefined
+    for (const t of list) if (t.kind === 'start') open = t; else if (t.kind === 'finish') open = undefined
+    if (!open) return
+    const ids = list.filter((t) => t.t >= open!.t).map((t) => t.id)
+    const at = Date.now()
+    setVoids((v) => [...v.filter((x) => !ids.includes(x.tapId)), ...ids.map((tapId) => ({ tapId, sent: false, at }))])
+    const a = session.athletes.find((x) => x.id === athleteId)
+    flash(`${a?.name ?? ''} — départ réinitialisé`, 'Peut être relancé', '')
+  }
+
+  const upsertPenalty = (p: Penalty) => setPens((l) => [...l.filter((x) => x.pen.id !== p.id), { pen: p, sent: false }])
+
+  // Compte à rebours : prochain athlète pas parti dans l'ordre de départ (avec sa vague).
+  const nextUp = useMemo(() => {
+    if (!session) return []
+    const touched = new Set(session.taps.filter((t) => !t.voided && t.athleteId && t.kind === 'start').map((t) => t.athleteId!))
+    const idleIds = new Set(results.filter((x) => x.openStart === undefined).map((x) => x.athlete.id))
+    // D'abord la première vague jamais partie ; sinon (manches suivantes) la première vague au repos.
+    const w = waves(session.athletes).find((g) => g.every((a) => !touched.has(a.id))) ?? waves(session.athletes).find((g) => g.every((a) => idleIds.has(a.id)))
+    return (w ?? []).map((a) => results.find((x) => x.athlete.id === a.id)!).filter(Boolean)
+  }, [session, results])
 
   const undo = (ids: string) => {
     const set = new Set(ids.split(','))
@@ -222,7 +296,17 @@ export function KeeperView({ token }: { token: string }) {
       </header>
 
       <div class="status">
-        {!live ? (
+        {live && r.roles.includes('start') && nextUp.length > 0 && (
+          <StartCountdown
+            label={nextUp.map((x) => (x.athlete.bib !== undefined ? `Dossard ${x.athlete.bib} – ${x.athlete.name}` : x.athlete.name)).join(' + ')}
+            sub={manches > 1 ? `${ordinal(nextUp[0].runs.length + 1)} départ / Manche ${nextUp[0].runs.length + 1}` : undefined}
+            disabled={!!manches && nextUp.every((x) => x.runs.length >= manches)}
+            hidden={pending.length > 0 || !!toast}
+            onActive={setCdActive}
+            onFire={(t) => record(nextUp[0], 'start', t, true)}
+          />
+        )}
+        {cdActive ? null : !live ? (
           <div class="last">LA SÉANCE EST TERMINÉE · MERCI {name.toUpperCase()}</div>
         ) : pending.length > 0 ? (
           <div class="confirm waiting" role="status">
@@ -242,7 +326,7 @@ export function KeeperView({ token }: { token: string }) {
             {toast.id && <button class="undo" onClick={() => undo(toast.id)}>Annuler</button>}
             <Icon name="check" />
           </div>
-        ) : (
+        ) : r.roles.includes('start') && nextUp.length > 0 ? null : (
           <div class="last">SÉANCE DE {fmtHM(Date.parse(r.created_at))} · LOGO, PUIS LIGNE</div>
         )}
       </div>
@@ -266,11 +350,17 @@ export function KeeperView({ token }: { token: string }) {
                 {a.athlete.bib !== undefined && <span class="bibn mono">{a.athlete.bib}</span>}
                 <span class="n">{a.athlete.name}</span>
               </span>
-              <span class="tm mono">
-                {run ? fmtDuration(now - a.openStart!) : lastRun ? fmtDuration(lastRun.time) : '—'}
-                {!run && a.runs.length > 0 && <small>arrivé</small>}
-              </span>
-              {kinds.map((k) => (
+              {run || lastRun ? (
+                <button class="tm mono tm-pen" onClick={() => setPenId(a.athlete.id)} aria-label={`Pénalités de ${a.athlete.name}`}>
+                  {run ? fmtDuration(now - a.openStart!) : fmtDuration(lastRun!.time)}
+                  <small>{manches > 1 ? `M${run ? a.runs.length + 1 : a.runs.length} · ` : ''}{!run && lastRun?.pen ? `+${lastRun.pen} s pén.` : run ? 'pénalité ›' : 'pén. ›'}</small>
+                </button>
+              ) : (
+                <span class="tm mono">—{manches > 1 && <small>Manche {Math.min(nextManche(a), manches)}</small>}</span>
+              )}
+              {kinds.map((k) => k === 'start' && run ? (
+                <button key={k} class="act reset" disabled={!live} aria-label={`Réinitialiser le départ de ${a.athlete.name}`} onClick={() => setResetId(a.athlete.id)}>↺</button>
+              ) : (
                 <button
                   key={k}
                   class={`act ${k === next ? 'next' : ''}`}
@@ -286,6 +376,35 @@ export function KeeperView({ token }: { token: string }) {
           )
         })}
       </ul>
+
+      {penId && session && (
+        <PenaltySheet session={session} athleteId={penId} author={name} onUpsert={upsertPenalty} onClose={() => setPenId(null)} />
+      )}
+
+      {resetId && session && (() => {
+        const a = session.athletes.find((x) => x.id === resetId)
+        return (
+          <div class="modal-wrap" onClick={() => setResetId(null)}>
+            <div class="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="Réinitialiser le départ">
+              <h2>Réinitialiser le départ ?</h2>
+              <p>{a?.bib !== undefined ? `${a.bib} ` : ''}{a?.name} revient à « pas parti » et pourra être relancé. Le départ annulé reste dans le journal du coach ({name}, {fmtClock(serverNow())}).</p>
+              <button class="btn primary" onClick={() => { resetStart(resetId); setResetId(null) }}>Réinitialiser le départ</button>
+              <button class="btn outline" onClick={() => setResetId(null)}>Garder le départ</button>
+            </div>
+          </div>
+        )
+      })()}
+
+      {over && (
+        <div class="modal-wrap" onClick={() => setOver(null)}>
+          <div class="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="Toutes les manches faites">
+            <h2>Déjà {manches} manche{manches > 1 ? 's' : ''}</h2>
+            <p>{over.r.athlete.bib !== undefined ? `${over.r.athlete.bib} ` : ''}{over.r.athlete.name} a déjà couru toutes ses manches. Le lancer quand même ? Ce passage ne comptera pas au classement.</p>
+            <button class="btn primary" onClick={() => { const o = over; setOver(null); record(o.r, 'start', o.t, true) }}>Lancer quand même</button>
+            <button class="btn outline" onClick={() => setOver(null)}>Annuler</button>
+          </div>
+        </div>
+      )}
 
       <div class="tap-dock">
         <div class="ring">

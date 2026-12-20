@@ -28,7 +28,8 @@ export function match(list, nom, prenom, max = 5) {
   for (const l of list) {
     const n = compact(l.nom)
     if (n.length < 2 || !q.includes(n)) continue
-    const rest = q.replace(n, '')
+    // Prénom puis nom (ou l'inverse) : on retire le nom à la fin, sinon au début (« Martine Martin » → « martine »).
+    const rest = q.endsWith(n) ? q.slice(0, q.length - n.length) : q.startsWith(n) ? q.slice(n.length) : q.replace(n, '')
     if (rest.length >= 2 && compact(l.prenom).startsWith(rest)) out.push(l)
     if (out.length >= max) break
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks'
-import { MODE_LABEL, type Athlete, type Course, type Session, type SessionMode } from '../core/model'
+import { MODE_LABEL, type Athlete, type Course, type RankMode, type Session, type SessionMode } from '../core/model'
 import { fmtOffset, pursuitPlan, type PursuitEntry } from '../core/modes'
 import { fmtDay, fmtDuration, fmtHM } from '../core/format'
 import type { Store } from '../store/useSession'
@@ -36,6 +36,10 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
   const [mode, setMode] = useState<UIMode | null>(null)
   // Slalom : nombre de portes du parcours (pénalités saisies porte par porte).
   const [gates, setGates] = useState(18)
+  // Manches : nombre et classement (meilleure manche ou addition).
+  const [manches, setManches] = useState(1)
+  const [rankMode, setRankMode] = useState<RankMode>('best')
+  const race = manches > 1 ? { manches, rankMode } : {}
   // Poursuite : séance de référence et ordre / décalages calculés.
   const [fromId, setFromId] = useState<string | null>(null)
   const [plan, setPlan] = useState<PursuitEntry[]>([])
@@ -64,8 +68,8 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           refs: Object.fromEntries(plan.map((e) => [e.athlete.id, e.ref]))
         }
       })
-    } else if (mode === 'slalom') store.start(list, splits, title, comment, courseId, { mode: 'classic', slalom: { gates } })
-    else store.start(list, splits, title, comment, courseId, { mode: mode ?? 'classic' })
+    } else if (mode === 'slalom') store.start(list, splits, title, comment, courseId, { mode: 'classic', slalom: { gates }, ...race })
+    else store.start(list, splits, title, comment, courseId, { mode: mode ?? 'classic', ...(mode === 'classic' ? race : {}) })
   }
   const canStart = mode === 'pursuit' ? plan.length >= 1 : !!list.length || cloudEnabled
   const [courseId, setCourseId] = useState<string | undefined>(initialCourse?.id)
@@ -132,6 +136,25 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           <img src="/logo.png" alt="Torcy Canoë-Kayak" width={72} height={72} />
         </header>
         <p class="mode-help">{MODES.find((m) => m.id === mode)!.help}</p>
+        {(mode === 'classic' || mode === 'slalom') && (
+          <div class="gates-pick manches-pick">
+            <span>
+              <b>Manches</b>
+              <small>{manches > 1 ? 'Chaque départ est rattaché à sa manche' : 'Une seule manche (passages libres)'}</small>
+            </span>
+            <span class="stepper">
+              <button type="button" onClick={() => setManches((n) => Math.max(1, n - 1))} aria-label="Une manche de moins" disabled={manches <= 1}>−</button>
+              <b class="mono" aria-live="polite">{manches}</b>
+              <button type="button" onClick={() => setManches((n) => Math.min(5, n + 1))} aria-label="Une manche de plus" disabled={manches >= 5}>+</button>
+            </span>
+            {manches > 1 && (
+              <div class="seg-sm two rank-pick" role="group" aria-label="Classement sur les manches">
+                <button type="button" class={rankMode === 'best' ? 'on' : ''} aria-pressed={rankMode === 'best'} onClick={() => setRankMode('best')}>Meilleure</button>
+                <button type="button" class={rankMode === 'sum' ? 'on' : ''} aria-pressed={rankMode === 'sum'} onClick={() => setRankMode('sum')}>Addition</button>
+              </div>
+            )}
+          </div>
+        )}
         {mode === 'slalom' && (
           <div class="gates-pick">
             <span>

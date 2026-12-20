@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
-import { uid, type Athlete, type Kind, type Session, type Tap } from '../core/model'
+import { uid, type Athlete, type Kind, type Penalty, type Session, type Tap } from '../core/model'
 import { get, set } from 'idb-keyval'
 import { cloudEnabled, newCode } from '../cloud/supabase'
 import { storeKey } from '../demo'
@@ -26,6 +26,8 @@ export function useSessionStore() {
 
   // Sauvegarde après chaque modification (chaque tap).
   useEffect(() => {
+    // Séance terminée puis corrigée (pénalités, journal…) : l'historique garde la dernière version.
+    if (loaded.current && session?.endedAt) archive(session)
     if (loaded.current) saveSession(session)
   }, [session])
 
@@ -40,7 +42,7 @@ export function useSessionStore() {
       title = '',
       comment = '',
       courseId?: string,
-      extra: Pick<Session, 'mode' | 'pursuit' | 'slalom'> = {}
+      extra: Pick<Session, 'mode' | 'pursuit' | 'slalom' | 'manches' | 'rankMode'> = {}
     ) => {
       setLastSplits(splits)
       set(storeKey('splits'), splits)
@@ -57,6 +59,7 @@ export function useSessionStore() {
         ...(extra.mode && extra.mode !== 'classic' ? { mode: extra.mode } : {}),
         ...(extra.pursuit ? { pursuit: extra.pursuit } : {}),
         ...(extra.slalom ? { slalom: { gates: extra.slalom.gates, penalties: {} } } : {}),
+        ...(extra.manches && extra.manches > 1 ? { manches: extra.manches, rankMode: extra.rankMode ?? 'best' } : {}),
         ...(cloudEnabled ? { code: newCode() } : {})
       })
     },
@@ -92,7 +95,8 @@ export function useSessionStore() {
 
   const addToRoster = useCallback((a: Athlete) => {
     setRoster((r) => {
-      const next = [a, ...r.filter((x) => x.id !== a.id && x.name.toLowerCase() !== a.name.toLowerCase())]
+      // Même fiche (même id) remplacée ; un autre athlète n'est jamais supprimé, même s'il porte ce nom.
+      const next = [a, ...r.filter((x) => x.id !== a.id)]
       saveRoster(next)
       return next
     })
@@ -100,7 +104,7 @@ export function useSessionStore() {
 
   /** Titre, commentaire, chrono général. */
   const setMeta = useCallback(
-    (patch: Partial<Pick<Session, 'title' | 'comment' | 'general' | 'splits'>>) => setSession((s) => (s ? { ...s, ...patch } : s)),
+    (patch: Partial<Pick<Session, 'title' | 'comment' | 'general' | 'splits' | 'manches' | 'rankMode'>>) => setSession((s) => (s ? { ...s, ...patch } : s)),
     []
   )
 
@@ -115,6 +119,54 @@ export function useSessionStore() {
       if (cur.some(Boolean)) penalties[finishId] = cur
       else delete penalties[finishId]
       return { ...s, slalom: { ...s.slalom, penalties } }
+    }), [])
+
+  /** Pénalité ajoutée / modifiée / supprimée (supprimée = deleted, gardée pour l'historique). */
+  const upsertPenalty = useCallback((p: Penalty) =>
+    setSession((s) => (s ? { ...s, penalties: [...(s.penalties ?? []).filter((x) => x.id !== p.id), p] } : s)), [])
+
+  /** Pénalités venues des autres postes : la version la plus récente l'emporte. */
+  const mergePenalties = useCallback((list: Penalty[]) =>
+    setSession((s) => {
+      if (!s || !list.length) return s
+      const byId = new Map((s.penalties ?? []).map((p) => [p.id, p]))
+      let changed = false
+      for (const p of list) {
+        const cur = byId.get(p.id)
+        if (!cur || p.updatedAt > cur.updatedAt) { byId.set(p.id, p); changed = true }
+      }
+      return changed ? { ...s, penalties: [...byId.values()] } : s
+    }), [])
+
+  /**
+   * Réinitialiser le départ d'un athlète en course (faux départ, mauvais dossard, départ lancé par erreur) :
+   * le départ et les inters du passage en cours sont annulés, avec la trace (qui, quand). Il redevient « pas parti ».
+   */
+  const resetStart = useCallback((athleteId: string, by: string) =>
+    setSession((s) => {
+      if (!s) return s
+      const mine = s.taps.filter((t) => !t.voided && t.athleteId === athleteId && t.kind).sort((a, b) => a.t - b.t)
+      let open: Tap | undefined
+      for (const t of mine) if (t.kind === 'start') open = t; else if (t.kind === 'finish') open = undefined
+      if (!open) return s
+      const at = Date.now()
+      const ids = new Set(mine.filter((t) => t.t >= open!.t).map((t) => t.id))
+      return { ...s, taps: s.taps.map((t) => (ids.has(t.id) ? { ...t, voided: true, voidedBy: by, voidedAt: at } : t)) }
+    }), [])
+
+  /** Annulations faites par un chronométreur (réinitialisation de départ) : appliquées avec leur trace. */
+  const mergeVoids = useCallback((rows: { tapId: string; voided: boolean; author: string; at: number }[]) =>
+    setSession((s) => {
+      if (!s || !rows.length) return s
+      const by = new Map(rows.map((r) => [r.tapId, r]))
+      let changed = false
+      const taps = s.taps.map((t) => {
+        const v = by.get(t.id)
+        if (!v || (t.voidedAt !== undefined && t.voidedAt >= v.at) || (!!t.voided === v.voided && t.voidedBy === v.author)) return t
+        changed = true
+        return { ...t, voided: v.voided || undefined, voidedBy: v.author, voidedAt: v.at }
+      })
+      return changed ? { ...s, taps } : s
     }), [])
 
   /** Nouvel ordre de départ / dossards pendant la séance. */
@@ -194,8 +246,17 @@ export function useSessionStore() {
     [patchTaps]
   )
 
-  const restore = useCallback((prev: Tap[]) => patchTaps(() => prev), [patchTaps])
-  const voidTap = useCallback((id: string) => patchTaps((taps) => taps.map((x) => (x.id === id ? { ...x, voided: true } : x))), [patchTaps])
+  /**
+   * Annuler : revient aux taps d'avant, SAUF ceux des chronométreurs arrivés entre-temps
+   * (sinon ils disparaîtraient pour de bon : ils sont déjà marqués comme vus).
+   */
+  const restore = useCallback((prev: Tap[]) =>
+    patchTaps((cur) => {
+      const ids = new Set(prev.map((t) => t.id))
+      return [...prev, ...cur.filter((t) => !ids.has(t.id) && t.by)]
+    }), [patchTaps])
+  const voidTap = useCallback((id: string, by?: string) =>
+    patchTaps((taps) => taps.map((x) => (x.id === id ? { ...x, voided: true, ...(by ? { voidedBy: by, voidedAt: Date.now() } : {}) } : x))), [patchTaps])
 
   const end = useCallback(() => {
     setSession((s) => {
@@ -212,7 +273,7 @@ export function useSessionStore() {
     setSession(undefined)
   }, [session])
 
-  return { ready, session, roster, lastGroup, lastSplits, start, setPenalty, addTap, addAssignedMany, setMeta, mergeRoster, removeFromRoster, addToRoster, setAthletes, addAthletes, mergeRemote, addAssigned, assignMany, restore, voidTap, end, resume, reset }
+  return { ready, session, roster, lastGroup, lastSplits, start, setPenalty, upsertPenalty, mergePenalties, resetStart, mergeVoids, addTap, addAssignedMany, setMeta, mergeRoster, removeFromRoster, addToRoster, setAthletes, addAthletes, mergeRemote, addAssigned, assignMany, restore, voidTap, end, resume, reset }
 }
 
 export type Store = ReturnType<typeof useSessionStore>

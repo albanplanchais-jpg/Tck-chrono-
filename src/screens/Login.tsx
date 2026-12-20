@@ -98,6 +98,7 @@ export function Login() {
           {mode === 'in' && <button class="link" onClick={forgot}>Mot de passe oublié</button>}
         </div>
 
+        <FollowRace />
         <TestAccess />
       </div>
     </div>
@@ -122,6 +123,23 @@ function TestAccess() {
       {bad && <p class="form-msg err" role="alert">Code incorrect.</p>}
       <p class="muted test-note">Mode test : l'app fonctionne sans compte, avec des athlètes, parcours et séances d'exemple. Tes vraies données ne sont pas touchées.</p>
       <button class="btn outline" type="submit" disabled={!code.trim()}>Entrer en mode test</button>
+    </form>
+  )
+}
+
+/** Spectateur : suivre une course avec son code (lecture seule, sans compte). */
+function FollowRace() {
+  const [open, setOpen] = useState(false)
+  const [code, setCode] = useState('')
+  const ok = /^[A-Za-z0-9]{6}$/.test(code.trim())
+  if (!open) return <button class="link test-access follow-access" onClick={() => setOpen(true)}>Suivre une course (spectateur)</button>
+  return (
+    <form class="login-form test-form follow-form" onSubmit={(e) => { e.preventDefault(); if (ok) location.href = `/v/${code.trim().toUpperCase()}` }}>
+      <label>
+        <span class="label">Code de la course</span>
+        <input class="mono" value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} placeholder="ABC123" maxLength={6} autocapitalize="characters" autocomplete="off" autoFocus />
+      </label>
+      <button class="btn outline" type="submit" disabled={!ok}>Suivre en direct</button>
     </form>
   )
 }

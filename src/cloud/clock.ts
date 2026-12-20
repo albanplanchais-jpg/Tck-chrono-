@@ -26,6 +26,24 @@ export const onClockChange = (fn: () => void) => (listeners.add(fn), () => liste
 
 let running: Promise<void> | null = null
 
+/**
+ * Pendant qu'un athlète est sur l'eau, le décalage ne doit pas bouger (sinon son temps en cours
+ * serait faussé de quelques dizaines de ms) : une nouvelle mesure est gardée de côté et appliquée
+ * quand plus personne n'est en course.
+ */
+let hold = false
+let waiting: { offset: number; precision: number } | null = null
+const apply = (v: { offset: number; precision: number }) => {
+  offset = v.offset
+  precision = v.precision
+  try { localStorage.setItem(KEY, JSON.stringify({ offset, precision, at: Date.now() })) } catch {}
+  listeners.forEach((fn) => fn())
+}
+export function holdClock(on: boolean) {
+  hold = on
+  if (!on && waiting) { apply(waiting); waiting = null }
+}
+
 export function syncClock(samples = 6): Promise<void> {
   if (!supabase || !navigator.onLine) return Promise.resolve()
   running ??= (async () => {
@@ -40,10 +58,9 @@ export function syncClock(samples = 6): Promise<void> {
       if (!best || rtt < best.rtt) best = { rtt, off }
     }
     if (best) {
-      offset = Math.round(best.off)
-      precision = Math.max(1, Math.round(best.rtt / 2))
-      try { localStorage.setItem(KEY, JSON.stringify({ offset, precision, at: Date.now() })) } catch {}
-      listeners.forEach((fn) => fn())
+      const v = { offset: Math.round(best.off), precision: Math.max(1, Math.round(best.rtt / 2)) }
+      if (hold) waiting = v
+      else apply(v)
     }
   })().finally(() => (running = null))
   return running

@@ -59,3 +59,38 @@ export function unlockAudioOnFirstTouch() {
     if (document.visibilityState === 'visible') window.addEventListener('pointerdown', unlock, { once: true, capture: true })
   })
 }
+
+/**
+ * Bips programmés à l'avance sur l'horloge audio (précision de l'échantillon, sans dérive de minuteur) :
+ * `plan` en ms de performance.now(). Renvoie une fonction qui annule les bips pas encore joués.
+ * Vibrations : déclenchées au plus près (minuteur recalé sur la cible à chaque seconde).
+ */
+export function scheduleBeeps(plan: { at: number; long: boolean }[]): () => void {
+  const stops: (() => void)[] = []
+  try {
+    ctx ??= new AudioContext()
+    if (ctx.state === 'suspended') ctx.resume()
+    const c = ctx
+    const nowPerf = performance.now()
+    for (const b of plan) {
+      const when = c.currentTime + (b.at - nowPerf) / 1000
+      if (when < c.currentTime - 0.05) continue
+      const o = c.createOscillator()
+      const g = c.createGain()
+      o.frequency.value = b.long ? 1320 : 880
+      const d = b.long ? 0.45 : 0.12
+      g.gain.setValueAtTime(0.0001, c.currentTime)
+      g.gain.setValueAtTime(0.25, Math.max(when, c.currentTime))
+      g.gain.exponentialRampToValueAtTime(0.0001, Math.max(when, c.currentTime) + d)
+      o.connect(g).connect(c.destination)
+      o.start(Math.max(when, c.currentTime))
+      o.stop(Math.max(when, c.currentTime) + d + 0.02)
+      stops.push(() => { try { o.stop() } catch { /* déjà fini */ } })
+    }
+  } catch { /* pas de son possible */ }
+  for (const b of plan) {
+    const id = window.setTimeout(() => { try { navigator.vibrate?.(b.long ? 300 : 60) } catch {} }, Math.max(0, b.at - performance.now()))
+    stops.push(() => clearTimeout(id))
+  }
+  return () => stops.forEach((f) => f())
+}

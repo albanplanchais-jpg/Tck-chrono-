@@ -3,7 +3,8 @@
     { "source": "/app", "destination": "/app.html" },
     { "source": "/app/:path*", "destination": "/app.html" },
     { "source": "/s/:code", "destination": "/app.html" },
-    { "source": "/t/:token", "destination": "/app.html" }
+    { "source": "/t/:token", "destination": "/app.html" },
+    { "source": "/v/:code", "destination": "/app.html" }
   ],
   "headers": [
     { "source": "/app.html", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] },

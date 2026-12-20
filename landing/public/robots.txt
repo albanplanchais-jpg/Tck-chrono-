@@ -3,4 +3,5 @@ Allow: /
 Disallow: /app
 Disallow: /s/
 Disallow: /t/
+Disallow: /v/
 Disallow: /api/

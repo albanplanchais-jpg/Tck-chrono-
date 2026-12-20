@@ -10,8 +10,10 @@ import { SessionInfo } from '../components/SessionInfo'
 import { PenaltySheet } from '../components/PenaltySheet'
 
 /** Résultats d'une séance. Sans `store` : séance passée, consultée depuis l'historique (lecture seule). */
-export function Results({ store, session, onBack, onEditMeta, highlight }: {
+export function Results({ store, session, onBack, onEditMeta, highlight, author = 'Coach' }: {
   store?: Store
+  /** Auteur des pénalités ajoutées ici. */
+  author?: string
   session: Session
   onBack?: () => void
   /** Séance passée : enregistre le nouveau nom / commentaire. */
@@ -19,12 +21,15 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
   /** Espace athlète : met en avant ses propres lignes. */
   highlight?: (a: Athlete) => boolean
 }) {
-  const rows = useMemo(() => ranking(session), [session])
+  // Plusieurs manches : classement général, ou celui d'une manche.
+  const manches = session.manches ?? 0
+  const [view, setView] = useState(0) // 0 = général, n = manche n
+  const rows = useMemo(() => ranking(session, view ? { manche: view } : {}), [session, view])
   const [open, setOpen] = useState<string | null>(null)
   const [msg, setMsg] = useState('')
   const [log, setLog] = useState(false)
   const [info, setInfo] = useState(false)
-  const [penId, setPenId] = useState<string | null>(null)
+  const [pen, setPen] = useState<{ id: string; manche: number } | null>(null)
   const slalom = session.slalom
 
   const excel = async () => {
@@ -45,7 +50,7 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
       <header class="px" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           {onBack && (
-            <button class="back" onClick={onBack}><Icon name="left" size={18} stroke={2.6} />Historique</button>
+            <button class="back" onClick={onBack}><Icon name="left" size={18} stroke={2.6} />Retour</button>
           )}
           <span class="label">{session.endedAt ? 'Séance terminée' : 'Séance en cours'}</span>
           <h1>{session.title || 'Résultats'}</h1>
@@ -68,14 +73,27 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
       {slalom && <p class="px res-mode">Slalom · {slalom.gates} portes · touche 2 s, porte manquée 50 s</p>}
       {session.comment && <p class="px res-comment">« {session.comment} »</p>}
 
+      {manches > 1 && (
+        <div class="px res-manches">
+          <div class="seg-sm" role="group" aria-label="Classement" style={{ gridTemplateColumns: `repeat(${manches + 1}, minmax(0, 1fr))` }}>
+            <button class={view === 0 ? 'on' : ''} aria-pressed={view === 0} onClick={() => setView(0)}>Général</button>
+            {Array.from({ length: manches }, (_, i) => (
+              <button key={i} class={view === i + 1 ? 'on' : ''} aria-pressed={view === i + 1} onClick={() => setView(i + 1)}>M{i + 1}</button>
+            ))}
+          </div>
+          {view === 0 && <small>{session.rankMode === 'sum' ? `Addition des ${manches} manches` : 'Meilleure manche'}</small>}
+        </div>
+      )}
+
       <div class="cols label" style={{ fontSize: 12 }}>
-        <span>{session.mode === 'pursuit' ? 'Arrivée' : 'Rang'}</span><span>Athlète</span><span>{session.mode === 'pursuit' ? 'Course' : 'Meilleur'}</span>
+        <span>{session.mode === 'pursuit' ? 'Arrivée' : 'Rang'}</span><span>Athlète</span>
+        <span>{session.mode === 'pursuit' ? 'Course' : view ? `Manche ${view}` : manches > 1 && session.rankMode === 'sum' ? 'Total' : 'Meilleur'}</span>
       </div>
 
       <ol class={`scroll ranking ${rows.length > 8 ? 'dense' : ''}`}>
         {rows.map((r) => {
           const expanded = open === r.athlete.id
-          const multi = r.runs.length > 1 || r.runs.some((x) => x.splits.length > 0) || (!!slalom && r.runs.length > 0)
+          const multi = r.runs.length > 1 || r.runs.some((x) => x.splits.length > 0 || x.pen > 0) || (!!slalom && r.runs.length > 0) || (!!store && r.runs.length > 0)
           const bestRun = r.runs.find((x) => x.time === r.best)
           return (
             <li key={r.athlete.id} class={`${r.rank === 1 ? 'first' : ''} ${highlight?.(r.athlete) ? 'me-row' : ''}`}>
@@ -100,19 +118,22 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
                   {r.runs.map((run, i) => (
                     <li key={i} class={run.time === r.best ? 'best' : ''}>
                       <div class="run-main">
-                        <span>Passage {i + 1}</span>
+                        <span>{manches > 1 ? `Manche ${i + 1}` : `Passage ${i + 1}`}{manches && i >= manches ? ' · hors classement' : ''}</span>
                         {run.time === r.best && r.runs.length > 1 && <span class="badge">MEILLEUR</span>}
                         <span class="mono">{fmtDuration(run.time)}</span>
                       </div>
-                      {slalom && (
+                      {(slalom || run.pen > 0 || store) && (
                         <div class="run-pen mono">
                           <span>{fmtDuration(run.raw)} + {run.pen} s</span>
                           {(() => {
-                            const p = slalom.penalties?.[run.finishId] ?? []
+                            const p = slalom?.penalties?.[run.finishId] ?? []
                             const list = p.map((v, g) => (v ? `porte ${g + 1} +${v} s` : '')).filter(Boolean)
-                            return <span class="pen-gates">{list.length ? list.join(' · ') : 'sans pénalité'}</span>
+                            return list.length ? <span class="pen-gates">{list.join(' · ')}</span> : run.pen ? null : <span class="pen-gates">sans pénalité</span>
                           })()}
-                          {store && <button class="link-sm" onClick={() => setPenId(r.athlete.id)}>Pénalités</button>}
+                          {(session.penalties ?? []).filter((p) => !p.deleted && p.athleteId === r.athlete.id && p.manche === i + 1).map((p) => (
+                            <span key={p.id} class="pen-gates">+{p.seconds} s{p.reason ? ` ${p.reason}` : ''} · {p.author}</span>
+                          ))}
+                          {store && <button class="link-sm" onClick={() => setPen({ id: r.athlete.id, manche: i + 1 })}>Pénalités</button>}
                         </div>
                       )}
                       {run.splits.length > 0 && (
@@ -143,8 +164,16 @@ export function Results({ store, session, onBack, onEditMeta, highlight }: {
         />
       )}
 
-      {penId && store && (
-        <PenaltySheet session={session} athleteId={penId} onPenalty={store.setPenalty} onClose={() => setPenId(null)} />
+      {pen && store && (
+        <PenaltySheet
+          session={session}
+          athleteId={pen.id}
+          manche={pen.manche}
+          author={author}
+          onUpsert={store.upsertPenalty}
+          onGate={slalom ? store.setPenalty : undefined}
+          onClose={() => setPen(null)}
+        />
       )}
 
       {log && store && <TapLog store={store} session={session} onClose={() => setLog(false)} />}

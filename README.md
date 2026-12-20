@@ -27,7 +27,7 @@ Seuls les *taps* sont enregistrés ; tous les temps sont recalculés (`src/core/
 - **Modes de séance** : *Classique* (départs libres / vagues), *Mass start* (un toucher sur le logo fait partir tout le monde), *Poursuite* (à partir d'une séance passée : le plus lent part en premier, chacun avec son écart ; départs programmés automatiquement avec compte à rebours et bips ; classement à l'arrivée).
 
 ### Mise en place
-1. Supabase → **SQL Editor** → coller et exécuter `supabase/migrations/0001_init.sql`, puis `0002_timekeepers.sql`, puis `0003_bibs.sql`, puis `0004_history_athletes.sql`, puis `0005_comment_general.sql`, puis `0006_courses.sql`, puis `0007_ffck_sharing.sql`, puis `0008_session_modes.sql`, puis `0009_links.sql`, puis `0010_find_api.sql`, puis `0011_slalom.sql` (dans l'ordre) — ou tout d'un coup avec `supabase/installation_complete.sql`. Valider ensuite chaque coach (voir docs/FFCK.md).
+1. Supabase → **SQL Editor** → coller et exécuter `supabase/migrations/0001_init.sql`, puis `0002_timekeepers.sql`, puis `0003_bibs.sql`, puis `0004_history_athletes.sql`, puis `0005_comment_general.sql`, puis `0006_courses.sql`, puis `0007_ffck_sharing.sql`, puis `0008_session_modes.sql`, puis `0009_links.sql`, puis `0010_find_api.sql`, puis `0011_slalom.sql`, puis `0012_penalties_manches.sql` (dans l'ordre) — ou tout d'un coup avec `supabase/installation_complete.sql`. Valider ensuite chaque coach (voir docs/FFCK.md).
 2. Supabase → **Authentication → URL Configuration** : *Site URL* = l'URL Vercel (ex. `https://tck-chrono.vercel.app`), et l'ajouter aux *Redirect URLs*.
 3. Vercel → **Settings → Environment Variables** : `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY` (clé *anon/publishable*, jamais la *service_role*), puis redéployer.
 
@@ -70,4 +70,17 @@ src/device/     wake lock, bip/vibration, partage
 - L'app installée sur l'écran d'accueil démarre sur `/app` ; un ancien raccourci qui ouvre `/` est renvoyé vers l'app.
 - `npm run build` construit l'app puis le site vitrine et les réunit dans `dist/` (`npm run build:app` : l'app seule).
 - Textes du site vitrine : voir `landing/README.md`.
+
+## Course : pénalités, manches, spectateurs, départs
+- **Pénalités (tous les postes)** : coach et chronométreurs invités, quel que soit leur rôle, ajoutent / modifient / suppriment une
+  pénalité (+2 s, +5 s, +50 s ou saisie libre, motif facultatif, auteur et heure) en touchant le temps d'un athlète.
+  Table `penalties` (RLS coach) + fonction `timer_penalty` (jeton du chronométreur). Le temps final inclut les pénalités.
+- **Temps réel** : chaque écriture envoie un signal Supabase Realtime (« broadcast », sans données) sur le canal de la course ;
+  les autres appareils relisent aussitôt. Relecture toutes les 2 s en secours (réseau faible au bord de l'eau).
+- **Spectateur** : `/v/CODE` (lien « Public » du partage, ou « Suivre une course » sur l'écran de connexion), lecture seule.
+- **Réinitialiser un départ** : bouton ↺ sur un athlète en course (coach, chronométreur « départ ») ; trace qui / quand
+  (table `tap_voids`, fonction `timer_void`).
+- **Manches** : nombre et classement (meilleure manche / addition) à la création ; classement de chaque manche dans les résultats.
+- **Compte à rebours de départ** : « Départ dans 5 s » (5 / 10 / 30 s), affichage calculé depuis l'heure cible, bips programmés
+  sur l'horloge audio, départ enregistré à l'heure cible exacte (test `tests/countdown.test.ts`, log `[départ]` dans la console).
 

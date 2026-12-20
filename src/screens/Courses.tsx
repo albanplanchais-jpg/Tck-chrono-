@@ -273,7 +273,7 @@ function TrackArt({ splits, big }: { splits: number; big?: boolean }) {
   const inters = Array.from({ length: splits }, (_, i) => 14 + ((W - 28) * (i + 1)) / (splits + 1))
   const fx = W - 14
   return (
-    <svg class={`track-art ${big ? 'big' : ''}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+    <svg class={`track-art ${big ? 'big' : ''}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" aria-hidden="true">
       <polyline points={pts.join(' ')} fill="none" stroke="currentColor" stroke-opacity=".16" stroke-width={big ? 16 : 11} stroke-linecap="round" stroke-linejoin="round" />
       <polyline points={pts.join(' ')} fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="1 7" stroke-linecap="round" />
       {inters.map((x, i) => (

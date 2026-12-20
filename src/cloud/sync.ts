@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { Athlete, Session, Tap } from '../core/model'
+import type { Athlete, Penalty, Session, Tap } from '../core/model'
 import { syncClock } from './clock'
 import { saveAthletes } from './history'
 import { supabase } from './supabase'
+import { racePing, useRacePing } from './realtime'
+import { loadHistory } from '../store/db'
+import { storeKey } from '../demo'
 
 export type SyncState = 'off' | 'ok' | 'pending' | 'offline' | 'error'
 
@@ -14,6 +17,30 @@ export type SyncState = 'off' | 'ok' | 'pending' | 'offline' | 'error'
 export interface CloudHandlers {
   onJoined: (a: Athlete[]) => void
   onRemoteTaps: (taps: (Tap & { updatedAt: string })[]) => void
+  /** Pénalités saisies par les autres postes (chronométreurs). */
+  onPenalties?: (list: Penalty[]) => void
+  /** Réinitialisations de départ faites par un chronométreur « départ ». */
+  onVoids?: (rows: { tapId: string; voided: boolean; author: string; at: number }[]) => void
+}
+
+/** Pénalité de l'app ↔ ligne de la table penalties. */
+export const penaltyRow = (sessionId: string, p: Penalty) => ({
+  id: p.id, session_id: sessionId, athlete_id: p.athleteId, manche: p.manche, seconds: p.seconds,
+  reason: p.reason ?? null, author: p.author.slice(0, 60), at: new Date(p.at).toISOString(),
+  updated_at: new Date(p.updatedAt).toISOString(), deleted: !!p.deleted
+})
+export const penaltyFrom = (r: any): Penalty => ({
+  id: r.id, athleteId: r.athlete_id ?? r.athleteId, manche: Number(r.manche), seconds: Number(r.seconds),
+  ...(r.reason ? { reason: r.reason } : {}), author: r.author ?? '',
+  at: typeof r.at === 'number' ? r.at : Date.parse(r.at), updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.parse(r.updated_at),
+  ...(r.deleted ? { deleted: true } : {})
+})
+
+/** Séances modifiées mais pas encore envoyées (ex. terminée hors ligne puis « Nouvelle séance ») : renvoyées plus tard. */
+const BACKLOG = storeKey('tck-unsynced')
+const backlog = {
+  get: (): string[] => { try { return JSON.parse(localStorage.getItem(BACKLOG) ?? '[]') } catch { return [] } },
+  set: (ids: string[]) => { try { localStorage.setItem(BACKLOG, JSON.stringify([...new Set(ids)].slice(-50))) } catch {} }
 }
 
 export function useCloudSync(session: Session | undefined, enabled: boolean, handlers: CloudHandlers): SyncState {
@@ -60,11 +87,8 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
       timer.current = window.setTimeout(push, 300)
     }
   }
-  const pushOnce = async (): Promise<boolean> => {
-    const s = latest.current
-    if (!supabase || !s?.code || !dirty.current) return true
-    if (!navigator.onLine) { setState('offline'); return false }
-    dirty.current = false
+  /** Envoie une séance (ligne sessions + ses pénalités). Renvoie l'erreur éventuelle. */
+  const pushSession = async (s: Session) => {
     const row: Record<string, unknown> = {
       id: s.id,
       code: s.code,
@@ -78,18 +102,46 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
     const optional: Record<string, unknown> = {
       title: s.title ?? null, comment: s.comment ?? null, general: s.general ?? null, course_id: s.courseId ?? null,
       coach_name: coachName.current,
-      mode: s.mode ?? null, pursuit: s.pursuit ?? null, slalom: s.slalom ?? null
+      mode: s.mode ?? null, pursuit: s.pursuit ?? null, slalom: s.slalom ?? null,
+      manches: s.manches ?? null, rank_mode: s.rankMode ?? null
     }
     for (const [k, v] of Object.entries(optional)) if (!missing.current.has(k)) row[k] = v
-    let { error } = await supabase.from('sessions').upsert(row)
+    let { error } = await supabase!.from('sessions').upsert(row)
     // Repli si une migration récente (0004 titre, 0005 commentaire / chrono général) n'est pas encore passée.
     for (let i = 0; error && i < 8; i++) {
       const col = Object.keys(optional).find((k) => k in row && error!.message.includes(k))
       if (!col) break
       missing.current.add(col)
       delete row[col]
-      ;({ error } = await supabase.from('sessions').upsert(row))
+      ;({ error } = await supabase!.from('sessions').upsert(row))
     }
+    // Pénalités du coach → table penalties (vue par tous les postes). Ignoré si la migration 0012 manque.
+    if (!error && s.penalties?.length && !missing.current.has('penalties')) {
+      const { error: e2 } = await supabase!.from('penalties').upsert(s.penalties.map((p) => penaltyRow(s.id, p)))
+      if (e2 && /penalties|relation|schema cache/i.test(e2.message)) missing.current.add('penalties')
+    }
+    return error
+  }
+
+  const pushOnce = async (): Promise<boolean> => {
+    if (!supabase) return true
+    if (!navigator.onLine) { setState('offline'); return false }
+    // D'abord les séances restées en attente (terminées hors ligne…), depuis l'historique du téléphone.
+    const waiting = backlog.get().filter((id) => id !== latest.current?.id)
+    if (waiting.length) {
+      const hist = await loadHistory()
+      const left: string[] = []
+      for (const id of waiting) {
+        const old = hist.find((h) => h.id === id)
+        if (old?.code && (await pushSession(old))) left.push(id)
+      }
+      backlog.set(left)
+    }
+    const s = latest.current
+    if (!s?.code || !dirty.current) return true
+    dirty.current = false
+    const error = await pushSession(s)
+    if (!error) racePing(s.code)
     // Les athlètes de la séance rejoignent le groupe du coach (table athletes).
     const key = JSON.stringify(s.athletes.map((a) => [a.id, a.name, a.bib]))
     if (!error && key !== athletesKey.current && (await saveAthletes(s.athletes))) athletesKey.current = key
@@ -101,6 +153,13 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
     if (!dirty.current) setState('ok')
     return true
   }
+
+  // Changement de séance alors que la précédente n'est pas partie : elle passe en file d'attente.
+  const prevId = useRef<string | undefined>(session?.id)
+  useEffect(() => {
+    if (prevId.current && prevId.current !== session?.id && dirty.current) backlog.set([...backlog.get(), prevId.current])
+    prevId.current = session?.id
+  }, [session?.id])
 
   // Chaque modification → envoi groupé 500 ms plus tard.
   useEffect(() => {
@@ -114,7 +173,7 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
   // Nouvel essai quand le réseau revient, et toutes les 10 s en cas d'échec.
   useEffect(() => {
     if (!enabled) return
-    const retry = () => dirty.current && push()
+    const retry = () => (dirty.current || backlog.get().length) && push()
     // App mise en arrière-plan (iOS peut la fermer) : on envoie tout de suite.
     const hide = () => document.visibilityState === 'hidden' && retry()
     window.addEventListener('online', retry)
@@ -125,6 +184,7 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
 
   // Athlètes inscrits par le lien (séance en cours uniquement).
   const sid = session?.id
+  const pollNow = useRef<() => void>(() => {})
   const active = enabled && !!session?.code && !session?.endedAt
   useEffect(() => {
     if (!active || !supabase || !sid) return
@@ -158,11 +218,22 @@ export function useCloudSync(session: Session | undefined, enabled: boolean, han
             updatedAt: r.updated_at
           }))
         )
+      if (!missing.current.has('penalties')) {
+        const { data: pens, error: pe } = await supabase!.from('penalties').select('*').eq('session_id', sid)
+        if (pe && /penalties|relation|schema cache/i.test(pe.message)) missing.current.add('penalties')
+        if (!stop && pens?.length) cb.current.onPenalties?.(pens.map(penaltyFrom))
+        const { data: voids } = await supabase!.from('tap_voids').select('tap_id,voided,author,at').eq('session_id', sid)
+        if (!stop && voids?.length) cb.current.onVoids?.(voids.map((v: any) => ({ tapId: v.tap_id, voided: v.voided, author: v.author, at: Date.parse(v.at) })))
+      }
     }
+    pollNow.current = poll
     poll()
     const i = setInterval(poll, 2000)
-    return () => { stop = true; clearInterval(i) }
+    return () => { stop = true; clearInterval(i); pollNow.current = () => {} }
   }, [active, sid])
+
+  // Signal temps réel : un chronométreur a écrit → relecture immédiate.
+  useRacePing(active ? session?.code : undefined, () => pollNow.current())
 
   return state
 }

@@ -92,7 +92,9 @@ export function TabBar<T extends string = Tab>({ tab, onChange, tabs = TABS as u
       timer.current = window.setTimeout(() => { if (el.dataset.state === 'settling') delete el.dataset.state }, 450)
     }
     const { tab: cur, onChange: go, tabs: list } = latest.current
-    if (list[over] && list[over].id !== cur) go(list[over].id)
+    // Même onglet : on le « rouvre » (ferme une séance ouverte par-dessus, comme au clavier).
+    if (list[over]) go(list[over].id)
+    void cur
   }
   const cancel = (e: PointerEvent) => {
     const el = nav.current

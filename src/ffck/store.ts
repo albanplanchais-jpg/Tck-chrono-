@@ -91,7 +91,8 @@ export async function checkForUpdate(current?: Stored, onStatus?: (s: FfckStatus
     return current
   }
   const meta = JSON.parse(await metaRes.data.text()) as Meta
-  if (current && current.version >= meta.version) {
+  // Liste de secours (« api-… ») : toujours remplacée par le fichier officiel dès qu'il existe.
+  if (current && !current.version.startsWith('api-') && current.version >= meta.version) {
     const fresh = { ...current, checkedAt: Date.now() }
     await set(KEY, fresh).catch(() => {})
     onStatus?.('ok')

@@ -1,5 +1,5 @@
 import type { Athlete, Session } from './model'
-import { computeAthlete, ranking } from './results'
+import { ranking, resultOf } from './results'
 
 export interface SessionSummary {
   session: Session
@@ -27,7 +27,14 @@ export interface AthleteStats {
 
 /** Rattache un athlète d'une séance au groupe : même id, sinon même nom. */
 export const sameAthlete = (a: Athlete, b: Athlete) =>
-  a.id === b.id || (!!a.licence && a.licence === b.licence) || a.name.trim().toLowerCase() === b.name.trim().toLowerCase()
+  a.id === b.id ||
+  (!!a.licence && a.licence === b.licence) ||
+  // Même nom : seulement si les licences ne disent pas le contraire (deux licenciés homonymes restent distincts).
+  (!(a.licence && b.licence) && a.name.trim().toLowerCase() === b.name.trim().toLowerCase())
+
+/** Le bon athlète d'une liste : même id d'abord, puis même licence, puis même nom. */
+export const findAthlete = (list: Athlete[], a: Athlete) =>
+  list.find((x) => x.id === a.id) ?? (a.licence ? list.find((x) => x.licence === a.licence) : undefined) ?? list.find((x) => sameAthlete(x, a))
 
 /** Statistiques de chaque athlète du groupe sur toutes les séances. */
 export function athleteStats(group: Athlete[], sessions: Session[]): AthleteStats[] {
@@ -36,9 +43,9 @@ export function athleteStats(group: Athlete[], sessions: Session[]): AthleteStat
     .map((athlete) => {
       const history: Performance[] = []
       for (const s of sorted) {
-        const inSession = s.athletes.find((x) => sameAthlete(x, athlete))
+        const inSession = findAthlete(s.athletes, athlete)
         if (!inSession) continue
-        const r = computeAthlete(inSession, s.taps, s.slalom?.penalties)
+        const r = resultOf(inSession, s)
         if (!r.runs.length) continue
         history.push({ session: s, best: r.best, runs: r.runs.map((x) => x.time), splits: r.runs.map((x) => x.splits) })
       }
@@ -81,11 +88,11 @@ export function courseStats(courseId: string, sessions: Session[], group: Athlet
   let passages = 0
   for (const s of on)
     for (const a of s.athletes) {
-      const r = computeAthlete(a, s.taps, s.slalom?.penalties)
+      const r = resultOf(a, s)
       passages += r.runs.length
       if (r.best === undefined) continue
       // Même athlète d'une séance à l'autre : même id, sinon même nom.
-      const known = group.find((g) => sameAthlete(g, a)) ?? a
+      const known = findAthlete(group, a) ?? a
       const key = known.id
       const cur = best.get(key)
       const runs = (cur?.runs ?? 0) + r.runs.length

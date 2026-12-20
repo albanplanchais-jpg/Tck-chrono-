@@ -1,3 +1,4 @@
+import { isDemo } from '../demo'
 import { useMemo, useState } from 'preact/hooks'
 import type { Course, Session } from '../core/model'
 import { summarize } from '../core/stats'
@@ -51,7 +52,7 @@ export function History({ userId, courses = [], sessions: allSessions, loading, 
           </div>
         )}
         {source === 'local' && sessions.length > 0 && (
-          <p class="note">Hors ligne : séances enregistrées sur ce téléphone.</p>
+          <p class="note">{isDemo ? 'Mode test : séances d’exemple, enregistrées sur ce téléphone.' : 'Hors ligne : séances enregistrées sur ce téléphone.'}</p>
         )}
 
         {loading && !sessions.length ? (

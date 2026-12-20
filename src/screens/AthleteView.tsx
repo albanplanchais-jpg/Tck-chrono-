@@ -4,6 +4,7 @@ import { computeAll, ranking } from '../core/results'
 import { fmtDay, fmtDuration, fmtGap, fmtHM } from '../core/format'
 import { supabase, frError } from '../cloud/supabase'
 import { useNow } from '../device/useNow'
+import { publicSession, type PublicRow } from '../cloud/publicSession'
 import { label, parseBib } from '../core/startOrder'
 
 interface Row { code: string; created_at: string; ended_at: string | null; splits: number; athletes: Session['athletes']; taps: Session['taps']; updated_at: string }
@@ -36,20 +37,10 @@ export function AthleteView({ code }: { code: string }) {
       if (error) setStatus('error')
       else if (!data?.length) setStatus('missing')
       else {
-        const r = data[0] as Row
-        setSession({
-          id: r.code,
-          code: r.code,
-          createdAt: Date.parse(r.created_at),
-          endedAt: r.ended_at ? Date.parse(r.ended_at) : undefined,
-          splits: r.splits,
-          athletes: r.athletes ?? [],
-          taps: r.taps ?? [],
-          ...((r as any).slalom ? { slalom: (r as any).slalom } : {})
-        })
+        setSession(publicSession(data[0] as PublicRow))
         setStatus('ok')
         setLastSeen(Date.now())
-        if (r.ended_at) return
+        if ((data[0] as PublicRow).ended_at) return
       }
       t = window.setTimeout(load, 2000)
     }
@@ -189,8 +180,8 @@ export function AthleteView({ code }: { code: string }) {
                   <span class="rk">{r.rank ?? '–'}</span>
                   <span style={{ minWidth: 0 }}><span class="nm">{r.athlete.bib !== undefined && <span class="bibn mono">{r.athlete.bib}</span>}{r.athlete.name}</span></span>
                   <span>
-                    <span class="tm">{running ? fmtDuration(now - r.openStart!) : r.best !== undefined ? fmtDuration(r.best) : '—'}</span>
-                    {running ? <span class="gp">EN COURSE</span> : r.gap !== undefined && <span class="gp">{r.gap === 0 ? 'EN TÊTE' : fmtGap(r.gap)}</span>}
+                    <span class="tm">{running ? (r.openStart! > now ? `dans ${Math.ceil((r.openStart! - now) / 1000)} s` : fmtDuration(now - r.openStart!)) : r.best !== undefined ? fmtDuration(r.best) : '—'}</span>
+                    {running ? <span class="gp">{r.openStart! > now ? 'DÉPART PROGRAMMÉ' : 'EN COURSE'}</span> : r.gap !== undefined && <span class="gp">{r.gap === 0 ? 'EN TÊTE' : fmtGap(r.gap)}</span>}
                   </span>
                   <span />
                 </div>

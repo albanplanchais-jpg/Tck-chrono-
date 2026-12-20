@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks'
 import { KIND_LABEL, type Kind, type Session, type Tap } from '../core/model'
-import { computeAthlete, stateAt } from '../core/results'
+import { resultOf, stateAt } from '../core/results'
 import { fmtClock, fmtDuration } from '../core/format'
 import type { Store } from '../store/useSession'
 import { Icon } from './Icon'
@@ -24,7 +24,7 @@ export function AthleteFix({ store, session, athleteId, onClose, onDone }: Props
   const athlete = session.athletes.find((a) => a.id === athleteId)!
   const splits = session.splits ?? 0
   const kinds: Kind[] = splits > 0 ? ['start', 'split', 'finish'] : ['start', 'finish']
-  const res = useMemo(() => computeAthlete(athlete, session.taps, session.slalom?.penalties), [athlete, session.taps])
+  const res = useMemo(() => resultOf(athlete, session), [athlete, session.taps])
 
   const taps = useMemo(
     () =>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { KIND_LABEL, type Kind } from '../core/model'
-import { frError, joinUrl, supabase } from '../cloud/supabase'
+import { frError, joinUrl, spectatorUrl, supabase } from '../cloud/supabase'
 import { Icon } from './Icon'
 
 interface Props { code: string; sessionId: string; splits: number; onClose: () => void; /** Séance sans inter : en ajouter un si un chronométreur reçoit le droit INTER. */ onEnableSplits?: () => void }
@@ -59,7 +59,7 @@ const ago = (iso: string | null) => {
 
 /** Partage de la séance : lien athlètes (suivi + inscription) et liens chronométreurs (droits limités). */
 export function ShareModal({ code, sessionId, splits, onClose, onEnableSplits }: Props) {
-  const [tab, setTab] = useState<'athletes' | 'timers'>('athletes')
+  const [tab, setTab] = useState<'athletes' | 'timers' | 'spectators'>('athletes')
   const [timers, setTimers] = useState<Timer[]>([])
   const [roles, setRoles] = useState<Kind[]>(['finish'])
   const [shown, setShown] = useState<string | null>(null)
@@ -117,12 +117,23 @@ export function ShareModal({ code, sessionId, splits, onClose, onEnableSplits }:
           <button class="rm" onClick={onClose} aria-label="Fermer"><Icon name="x" size={24} /></button>
         </div>
 
-        <div class="segment n2 tabs" role="tablist">
+        <div class="segment n3 tabs" role="tablist">
           <button role="tab" aria-selected={tab === 'athletes'} class={tab === 'athletes' ? 'on' : ''} onClick={() => setTab('athletes')}>Athlètes</button>
-          <button role="tab" aria-selected={tab === 'timers'} class={tab === 'timers' ? 'on' : ''} onClick={() => setTab('timers')}>Chronométreurs</button>
+          <button role="tab" aria-selected={tab === 'timers'} class={tab === 'timers' ? 'on' : ''} onClick={() => setTab('timers')}>Chronos</button>
+          <button role="tab" aria-selected={tab === 'spectators'} class={tab === 'spectators' ? 'on' : ''} onClick={() => setTab('spectators')}>Public</button>
         </div>
 
-        {tab === 'athletes' ? (
+        {tab === 'spectators' ? (
+          <>
+            <p>Lien en lecture seule pour le public, les parents ou un grand écran : concurrents sur l'eau, arrivées et classement en direct, avec les pénalités. Rien n'est modifiable.</p>
+            <Qr url={spectatorUrl(code)} />
+            <div class="share-code">
+              <span class="label">Code de la course</span>
+              <span class="mono">{code}</span>
+            </div>
+            <ShareButtons url={spectatorUrl(code)} text="Suis la course TCK en direct :" />
+          </>
+        ) : tab === 'athletes' ? (
           <>
             <p>Les athlètes scannent le QR code ou ouvrent le lien : ils choisissent leur nom (ou s'inscrivent) et suivent leur chrono en direct.</p>
             <Qr url={joinUrl(code)} />

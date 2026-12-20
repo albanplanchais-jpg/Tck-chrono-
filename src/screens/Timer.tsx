@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { KIND_LABEL, type Kind, type Session, type Tap } from '../core/model'
-import { autoKind, computeAll, pendingTaps, type AthleteResult } from '../core/results'
+import { autoKind, computeAll, nextManche, ordinal, pendingTaps, type AthleteResult } from '../core/results'
 import { fmtClock, fmtDuration } from '../core/format'
 import type { Store } from '../store/useSession'
 import { useWakeLock } from '../device/wakeLock'
@@ -9,6 +9,8 @@ import { tapFeedback } from '../device/feedback'
 import { TapLog } from '../components/TapLog'
 import { AthleteFix } from '../components/AthleteFix'
 import { PenaltySheet } from '../components/PenaltySheet'
+import { StartCountdown } from '../components/StartCountdown'
+import { snapToLaunch } from '../core/countdown'
 import { StartOrder } from '../components/StartOrder'
 import { waveOf, waves } from '../core/startOrder'
 import { schedule } from '../core/modes'
@@ -18,9 +20,10 @@ import { ShareModal } from '../components/ShareModal'
 import { SessionInfo } from '../components/SessionInfo'
 import { GeneralClock } from '../components/GeneralClock'
 import type { SyncState } from '../cloud/sync'
-import { serverNow, toServer } from '../cloud/clock'
+import { holdClock, serverNow, toServer } from '../cloud/clock'
 
-interface Toast { text: string; extra?: string; undo: Tap[] }
+/** Annuler : taps d'avant, et chrono général d'avant (top départ, 1er départ). */
+interface Toast { text: string; extra?: string; undo: Tap[]; general?: Session['general'] | null }
 
 /** Durée de la séance : 4:05 ou 1:02:03. */
 const fmtElapsed = (ms: number) => {
@@ -49,7 +52,7 @@ const SYNC_LABEL: Record<SyncState, string> = {
   error: 'Erreur de synchro'
 }
 
-export function Timer({ store, session, sync = 'off' }: { store: Store; session: Session; sync?: SyncState }) {
+export function Timer({ store, session, sync = 'off', author = 'Coach' }: { store: Store; session: Session; sync?: SyncState; author?: string }) {
   useWakeLock()
   const now = useNow()
   const [confirm, setConfirm] = useState(false)
@@ -57,9 +60,14 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
   const [pressed, setPressed] = useState(false)
   const [log, setLog] = useState(false)
   const [fixId, setFixId] = useState<string | null>(null)
-  // Slalom : pénalités du dernier passage d'un athlète.
+  // Pénalités d'un athlète (toutes séances ; slalom : grille des portes en plus).
   const [penId, setPenId] = useState<string | null>(null)
   const slalom = !!session.slalom
+  // Réinitialisation d'un départ (confirmation) et alerte « toutes ses manches faites ».
+  const [resetId, setResetId] = useState<string | null>(null)
+  const [over, setOver] = useState<{ r: AthleteResult; k: Kind } | null>(null)
+  const [cdActive, setCdActive] = useState(false)
+  const manches = session.manches ?? 0
   const [shareOpen, setShareOpen] = useState(false)
   const [orderOpen, setOrderOpen] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -73,6 +81,10 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
   // Poursuite : les départs sont programmés ; un athlète pas encore parti n'est pas « en course ».
   const started = (r: AthleteResult) => r.openStart !== undefined && r.openStart <= now
   const running = results.filter(started)
+  // Horloge commune figée tant que quelqu'un est sur l'eau.
+  const onWater = results.some((r) => r.openStart !== undefined)
+  useEffect(() => { holdClock(onWater) }, [onWater])
+  useEffect(() => () => holdClock(false), [])
   const idle = results.filter((r) => r.openStart === undefined)
   // Mass start / poursuite : avant le top départ, le logo donne le départ.
   const special = session.mode === 'mass' || session.mode === 'pursuit'
@@ -113,24 +125,35 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
     flash({
       text: session.mode === 'mass' ? `DÉPART — ${plan.length} athlètes` : `Top départ · ${first?.name ?? ''} part`,
       extra: session.mode === 'mass' ? fmtClock(t0) : `${plan.length} départs programmés`,
-      undo: before
+      undo: before,
+      general: session.general ?? null
     })
   }
 
   const canDo = (r: AthleteResult, k: Kind) =>
     k === 'start'
-      ? r.openStart === undefined
+      ? r.openStart === undefined && !awaitingTop
       : started(r) && (k !== 'split' || r.openSplits.length < splits)
 
   /**
    * Bouton d'une ligne : prend l'impulsion en attente la plus ancienne,
    * sinon enregistre l'instant où le doigt a touché le bouton.
    */
-  const record = (r: AthleteResult, k: Kind) => {
+  const record = (r: AthleteResult, k: Kind, force = false, at?: number) => {
     if (!canDo(r, k)) return
-    const before = session.taps
-    const tap = pending[0]
-    const t = tap ? tap.t : downAt.current || serverNow()
+    // Plusieurs manches : alerte si l'athlète les a déjà toutes courues.
+    if (k === 'start' && manches && r.runs.length >= manches && !force) return setOver({ r, k })
+    const tap = at === undefined ? pending[0] : undefined
+    // Annuler : l'impulsion utilisée est supprimée (elle ne revient pas dans la file d'attente).
+    const before = tap ? session.taps.map((x) => (x.id === tap.id ? { ...x, voided: true } : x)) : session.taps
+    const generalBefore = session.general?.start === undefined && k === 'start' ? session.general ?? null : undefined
+    let t = at ?? (tap ? tap.t : downAt.current || serverNow())
+    // Lancement à intervalle (chrono général) : un départ pris autour du top est calé sur l'heure prévue.
+    let snapNote = ''
+    if (k === 'start' && at === undefined && !tap) {
+      const snap = snapToLaunch(t, session.general?.start, session.general?.interval)
+      if (snap.snapped) { t = snap.t; snapNote = ` · calé sur le top (${snap.gap >= 0 ? '+' : ''}${(snap.gap / 1000).toFixed(2)} s)` }
+    }
     // Départ : toute la vague de l'athlète (ceux qui ne sont pas déjà partis) part avec lui.
     const mates =
       k === 'start'
@@ -146,18 +169,19 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
       items.forEach((it) => store.addAssigned(t, it.athleteId, k))
       tapFeedback()
     }
-    const label = k === 'split' ? `INTER ${r.openSplits.length + 1}` : KIND_LABEL[k]
-    const extra = k !== 'start' && r.openStart !== undefined ? fmtDuration(t - r.openStart) : fmtClock(t)
-    flash({ text: `${mates.map((x) => x.athlete.name).join(' + ')} — ${label}`, extra, undo: before })
+    const label = k === 'split' ? `INTER ${r.openSplits.length + 1}` : k === 'start' && manches > 1 ? `DÉPART · MANCHE ${r.runs.length + 1}` : KIND_LABEL[k]
+    const extra = (k !== 'start' && r.openStart !== undefined ? fmtDuration(t - r.openStart) : fmtClock(t)) + snapNote
+    flash({ text: `${mates.map((x) => (x.athlete.bib !== undefined ? `${x.athlete.bib} ${x.athlete.name}` : x.athlete.name)).join(' + ')} — ${label}`, extra, undo: before, general: generalBefore })
   }
 
   const massStart = () => {
     const tap = pending[0]
     if (!tap || idle.length < 2) return
-    const before = session.taps
+    const before = session.taps.map((x) => (x.id === tap.id ? { ...x, voided: true } : x))
+    const generalBefore = session.general?.start === undefined ? session.general ?? null : undefined
     store.assignMany(tap.id, idle.map((r) => ({ athleteId: r.athlete.id, kind: 'start' as Kind })))
     if (session.general?.start === undefined) store.setMeta({ general: { ...session.general, start: tap.t } })
-    flash({ text: `${idle.length} athlètes — DÉPART`, extra: fmtClock(tap.t), undo: before })
+    flash({ text: `${idle.length} athlètes — DÉPART`, extra: fmtClock(tap.t), undo: before, general: generalBefore })
   }
 
   // Annonce des athlètes qui viennent de rejoindre par le lien.
@@ -184,6 +208,19 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
   )
 
   const passages = results.reduce((n, r) => n + r.runs.length, 0)
+
+  // Compte à rebours de départ : prochaine vague (ou top départ du mass start / de la poursuite).
+  const waveRes = results.filter((x) => nextWave.has(x.athlete.id) && x.openStart === undefined)
+  const cdShown = awaitingTop || waveRes.length > 0
+  const doneAll = !!manches && waveRes.length > 0 && waveRes.every((x) => x.runs.length >= manches)
+  const cdBlocked = !awaitingTop && doneAll
+  const who = (a: { bib?: number; name: string }) => (a.bib !== undefined ? `Dossard ${a.bib} – ${a.name}` : a.name)
+  const cdLabel = awaitingTop
+    ? `Top départ · ${session.athletes.length} athlète${session.athletes.length > 1 ? 's' : ''}`
+    : doneAll
+      ? `${waveRes.map((x) => x.athlete.name).join(' + ')} : toutes les manches faites`
+      : waveRes.map((x) => who(x.athlete)).join(' + ')
+  const cdSub = !awaitingTop && !doneAll && manches > 1 ? `${ordinal(waveRes[0].runs.length + 1)} départ / Manche ${waveRes[0].runs.length + 1}` : undefined
 
   return (
     <div class={`screen timer board ${results.length > 10 ? 'crowded' : ''}`}>
@@ -223,7 +260,21 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
       />
 
       <div class="status">
-        {pending.length > 0 ? (
+        {cdShown && (
+          <StartCountdown
+            label={cdLabel}
+            sub={cdSub}
+            disabled={cdBlocked}
+            hidden={pending.length > 0 || !!toast}
+            onActive={setCdActive}
+            onFire={(t) => {
+              if (awaitingTop) return topStart(t)
+              const first = results.find((x) => nextWave.has(x.athlete.id) && x.openStart === undefined)
+              if (first) record(first, 'start', true, t)
+            }}
+          />
+        )}
+        {cdActive ? null : pending.length > 0 ? (
           <div class="confirm waiting" role="status">
             <span class="txt">
               <b>{pending.length} impulsion{pending.length > 1 ? 's' : ''} en attente</b>
@@ -243,11 +294,15 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
               <b>{toast.text}</b>
               <span class="mono">{toast.extra}</span>
             </span>
-            <button class="undo" onClick={() => { store.restore(toast.undo); setToast(null) }}>Annuler</button>
+            <button class="undo" onClick={() => {
+              store.restore(toast.undo)
+              if (toast.general !== undefined) store.setMeta({ general: toast.general ?? undefined })
+              setToast(null)
+            }}>Annuler</button>
             <Icon name="check" />
           </div>
         ) : (
-          awaitingTop ? (
+          awaitingTop && !cdShown ? (
             <p class="hint-line top">
               <b>{session.mode === 'mass' ? 'Mass start' : 'Poursuite'}</b> · touchez le logo pour le {session.mode === 'mass' ? 'départ de tous' : 'top départ'}
               <span>
@@ -256,7 +311,7 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
                   : `${session.athletes[0]?.name ?? ''} part en premier · départs automatiques`}
               </span>
             </p>
-          ) : (
+          ) : cdShown ? null : (
             <p class="hint-line">
               Touchez le <b>logo</b>, puis le bouton de l'athlète.
               <span>Un nom pour corriger.</span>
@@ -288,21 +343,24 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
                 {r.athlete.bib !== undefined && <span class="bibn mono">{r.athlete.bib}</span>}
                 <span class="n">{r.athlete.name}</span>
               </button>
-              {slalom && !run && lastRun ? (
+              {(run || lastRun) && !waiting ? (
                 <button class="tm mono tm-pen" onClick={() => setPenId(r.athlete.id)} aria-label={`Pénalités de ${r.athlete.name}`}>
-                  {fmtDuration(lastRun.time)}
-                  <small>{lastRun.pen ? `+${lastRun.pen} s · modifier` : 'pénalités ›'}</small>
+                  {run ? fmtDuration(now - r.openStart!) : fmtDuration(lastRun!.time)}
+                  {run && r.openSplits.length > 0 ? (
+                    <small>INT{r.openSplits.length} {fmtDuration(r.openSplits[r.openSplits.length - 1])}</small>
+                  ) : (
+                    <small>{manches > 1 ? `M${run ? r.runs.length + 1 : r.runs.length} · ` : ''}{!run && lastRun?.pen ? `+${lastRun.pen} s pén.` : run ? 'pénalité ›' : r.runs.length > 1 && !manches ? `${r.runs.length} passages · pén. ›` : slalom ? 'pénalités ›' : 'pén. ›'}</small>
+                  )}
                 </button>
               ) : (
               <span class="tm mono">
-                {waiting ? <span class="wait">dans {waitLabel(r.openStart! - now)}</span> : run ? fmtDuration(now - r.openStart!) : lastRun ? fmtDuration(lastRun.time) : '—'}
-                {run && r.openSplits.length > 0 && (
-                  <small>INT{r.openSplits.length} {fmtDuration(r.openSplits[r.openSplits.length - 1])}</small>
-                )}
-                {!run && r.runs.length > 0 && <small>{r.runs.length > 1 ? `${r.runs.length} passages` : 'arrivé'}</small>}
+                {waiting ? <span class="wait">dans {waitLabel(r.openStart! - now)}</span> : '—'}
+                {!waiting && manches > 1 && <small>Manche {Math.min(nextManche(r), manches)}</small>}
               </span>
               )}
-              {kinds.map((k) => (
+              {kinds.map((k) => k === 'start' && run ? (
+                <button key={k} class="act reset" aria-label={`Réinitialiser le départ de ${r.athlete.name}`} onClick={() => setResetId(r.athlete.id)}>↺</button>
+              ) : (
                 <button
                   key={k}
                   class={`act ${k === next ? 'next' : ''}`}
@@ -371,8 +429,37 @@ export function Timer({ store, session, sync = 'off' }: { store: Store; session:
         </div>
       )}
 
+      {resetId && (() => {
+        const a = session.athletes.find((x) => x.id === resetId)
+        return (
+          <div class="modal-wrap" onClick={() => setResetId(null)}>
+            <div class="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="Réinitialiser le départ">
+              <h2>Réinitialiser le départ ?</h2>
+              <p>{a?.bib !== undefined ? `${a.bib} ` : ''}{a?.name} revient à « pas parti » et pourra être relancé. Faux départ, erreur de dossard ou départ lancé par erreur : le départ est annulé et gardé dans le journal ({author}, {fmtClock(serverNow())}).</p>
+              <button class="btn primary" onClick={() => {
+                store.resetStart(resetId, author)
+                flash({ text: `${a?.name ?? ''} — départ réinitialisé`, extra: 'Peut être relancé', undo: session.taps })
+                setResetId(null)
+              }}>Réinitialiser le départ</button>
+              <button class="btn outline" onClick={() => setResetId(null)}>Garder le départ</button>
+            </div>
+          </div>
+        )
+      })()}
+
+      {over && (
+        <div class="modal-wrap" onClick={() => setOver(null)}>
+          <div class="modal" onClick={(e) => e.stopPropagation()} role="alertdialog" aria-label="Toutes les manches faites">
+            <h2>Déjà {manches} manche{manches > 1 ? 's' : ''}</h2>
+            <p>{over.r.athlete.bib !== undefined ? `${over.r.athlete.bib} ` : ''}{over.r.athlete.name} a déjà couru toutes ses manches ({over.r.runs.length}/{manches}). Le lancer quand même ? Ce passage ne comptera pas au classement.</p>
+            <button class="btn primary" onClick={() => { const o = over; setOver(null); record(o.r, o.k, true) }}>Lancer quand même</button>
+            <button class="btn outline" onClick={() => setOver(null)}>Annuler</button>
+          </div>
+        </div>
+      )}
+
       {penId && (
-        <PenaltySheet session={session} athleteId={penId} onPenalty={store.setPenalty} onClose={() => setPenId(null)} />
+        <PenaltySheet session={session} athleteId={penId} author={author} onUpsert={store.upsertPenalty} onGate={slalom ? store.setPenalty : undefined} onClose={() => setPenId(null)} />
       )}
 
       {fixId && (

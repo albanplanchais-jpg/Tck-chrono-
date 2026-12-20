@@ -28,7 +28,7 @@ export default function HeroHome() {
                 Une seule main, lisible en plein soleil, précis au centième.
                 Tous tes athlètes dans un seul écran.
               </p>
-              <div className={`relative before:absolute before:inset-0 before:border-y before:[border-image:linear-gradient(to_right,transparent,var(--color-line),transparent)1]`}>
+              <div className={`relative before:pointer-events-none before:absolute before:inset-0 before:border-y before:[border-image:linear-gradient(to_right,transparent,var(--color-line),transparent)1]`}>
                 <div
                   className="mx-auto max-w-xs sm:flex sm:max-w-none sm:justify-center"
                   data-aos="zoom-y-out"

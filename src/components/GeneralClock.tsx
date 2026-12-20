@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Session } from '../core/model'
-import { launchBeep } from '../device/feedback'
+import { scheduleBeeps } from '../device/feedback'
+import { beepPlan, countdownDigit } from '../core/countdown'
+import { serverNow } from '../cloud/clock'
 import { Icon } from './Icon'
 
 const INTERVALS = [0, 15, 30, 60, 120]
@@ -39,23 +41,25 @@ export function GeneralClock({ general, now, next, onChange, plan, fixed }: Prop
   const upcoming = plan?.find((p) => p.t > now)
   const countdown = running ? (plan ? (upcoming ? upcoming.t - now : undefined) : per ? per - (elapsed % per) : undefined) : undefined
   if (plan) next = upcoming?.label
-  const secLeft = countdown !== undefined ? Math.ceil(countdown / 1000) : undefined
+  // Toujours arrondi à la seconde supérieure : chaque chiffre dure exactement 1 s (plus de « 3 » affiché deux fois).
+  const secLeft = countdown !== undefined ? countdownDigit(countdown) : undefined
   const [confirmStop, setConfirmStop] = useState(false)
   const [go, setGo] = useState(false)
-  const prev = useRef<number | undefined>(undefined)
+  // Heure (commune) du prochain lancement : les bips sont programmés une fois pour toutes sur cette heure.
+  const target = countdown !== undefined ? Math.round(now + countdown) : undefined
+  const scheduled = useRef<{ target: number; cancel: () => void } | null>(null)
 
-  // Bips : 3, 2, 1 puis bip long au moment du lancement.
+  // Bips 3, 2, 1 puis bip long, calés sur l'horloge audio à partir de l'heure cible (pas de minuteur qui dérive).
   useEffect(() => {
-    if (secLeft === undefined) return void (prev.current = undefined)
-    const p = prev.current
-    prev.current = secLeft
-    if (p === undefined || p === secLeft) return
-    if (secLeft > p) {
-      launchBeep(true)
-      setGo(true)
-      setTimeout(() => setGo(false), 1200)
-    } else if (secLeft <= 3) launchBeep(false)
-  }, [secLeft])
+    if (target === undefined) { scheduled.current?.cancel(); scheduled.current = null; return }
+    if (scheduled.current && Math.abs(scheduled.current.target - target) < 30) return
+    scheduled.current?.cancel()
+    const targetPerf = performance.now() + (target - serverNow())
+    const cancel = scheduleBeeps(beepPlan(targetPerf).filter((b) => b.at > performance.now() - 20))
+    const goTimer = window.setTimeout(() => { setGo(true); setTimeout(() => setGo(false), 1200) }, Math.max(0, targetPerf - performance.now()))
+    scheduled.current = { target, cancel: () => { cancel(); clearTimeout(goTimer) } }
+  }, [target])
+  useEffect(() => () => scheduled.current?.cancel(), [])
 
   useEffect(() => {
     if (!confirmStop) return
@@ -75,7 +79,7 @@ export function GeneralClock({ general, now, next, onChange, plan, fixed }: Prop
         {countdown !== undefined ? (
           <>
             <small>Prochain départ</small>
-            <b class="mono">{secLeft! <= 3 ? `${secLeft}` : fmtGeneral(countdown).replace(/\.\d$/, '')}</b>
+            <b class="mono">{secLeft! <= 3 ? `${secLeft}` : fmtGeneral(secLeft! * 1000).replace(/\.\d$/, '')}</b>
             {next && <span>{next}</span>}
           </>
         ) : running ? (

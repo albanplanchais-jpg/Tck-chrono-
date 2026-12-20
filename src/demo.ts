@@ -9,6 +9,8 @@ const FLAG = 'tck-demo'
 
 export const isDemo: boolean = (() => {
   try {
+    // Liens partagés (athlète /s/, chronométreur /t/, spectateur /v/) : jamais en mode test.
+    if (/^\/(s|t|v)\//.test(location.pathname)) return false
     const q = new URLSearchParams(location.search).get('demo')
     if (q === '1') localStorage.setItem(FLAG, '1')
     if (q === '0') localStorage.removeItem(FLAG)

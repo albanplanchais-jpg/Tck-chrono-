@@ -46,7 +46,9 @@ export function resultsSheets(s: Session) {
   const n = s.splits ?? 0
   const inter = Array.from({ length: n }, (_, i) => `Inter ${i + 1}`)
   const rank = ranking(s)
-  const lead = rank[0]?.best
+  // Référence des écarts : le meilleur temps (en poursuite, le 1er arrivé n'est pas forcément le plus rapide).
+  const bests = rank.map((r) => r.best).filter((x): x is number => x !== undefined)
+  const lead = bests.length ? Math.min(...bests) : undefined
   // Meilleur inter de la séance, pour les écarts aux inters.
   const bestSplit = inter.map((_, j) => {
     const v = rank.flatMap((r) => r.runs.map((x) => x.splits[j])).filter((x): x is number => x !== undefined)
@@ -154,7 +156,7 @@ export async function exportAllXlsx(sessions: Session[]): Promise<'shared' | 'do
   for (const s of [...sessions].sort((a, b) => a.createdAt - b.createdAt)) {
     const rank = ranking(s)
     const title = s.title || `Séance ${hm(s.createdAt)}`
-    const top = rank[0]?.best !== undefined ? rank[0] : undefined
+    const top = [...rank].filter((r) => r.best !== undefined).sort((a, b) => a.best! - b.best!)[0]
     list.push([day(s.createdAt), hm(s.createdAt), title, s.comment ?? null, rank.filter((r) => r.runs.length).length, rank.reduce((n, r) => n + r.runs.length, 0), top ? fmtDuration(top.best!, 2) : null, top?.athlete.name ?? null])
     for (const r of rank)
       r.runs.forEach((run, i) =>

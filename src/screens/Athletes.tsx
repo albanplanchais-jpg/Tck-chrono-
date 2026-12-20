@@ -113,6 +113,7 @@ export function Athletes({ group, sessions, courses, onAddAthlete, onRemoveAthle
           courses={courses}
           sessions={sessions}
           linked={hasAccount(open.athlete)}
+          group={group}
           onClose={() => setOpenId(null)}
           onOpenSession={onOpenSession}
           onSave={(a) => { onAddAthlete(a); saveAthletes([a]) }}
@@ -124,6 +125,7 @@ export function Athletes({ group, sessions, courses, onAddAthlete, onRemoveAthle
         <AthleteForm
           title="Nouvel athlète"
           submit="Ajouter"
+          group={group}
           onClose={() => setAdding(false)}
           onSave={(a) => {
             const athlete: Athlete = { id: uid(), ...a }
@@ -155,19 +157,27 @@ export function Athletes({ group, sessions, courses, onAddAthlete, onRemoveAthle
 }
 
 /** Ajout / modification : nom et dossard. */
-function AthleteForm({ title, submit, athlete, onClose, onSave }: {
+function AthleteForm({ title, submit, athlete, group, onClose, onSave }: {
   title: string
   submit: string
   athlete?: Athlete
+  /** Groupe : pour refuser un nom ou un dossard déjà pris par un autre athlète. */
+  group: Athlete[]
   onClose: () => void
   onSave: (a: Omit<Athlete, 'id'>) => void
 }) {
   const [name, setName] = useState(athlete?.name ?? '')
   const [bib, setBib] = useState(athlete?.bib !== undefined ? String(athlete.bib) : '')
+  const others = group.filter((g) => g.id !== athlete?.id)
+  const n0 = name.trim().toLowerCase()
+  const sameName = n0 && others.find((g) => g.name.trim().toLowerCase() === n0)
+  const b0 = parseBib(bib)
+  const badBib = bib.trim() !== '' && b0 === undefined
+  const sameBib = b0 !== undefined && others.find((g) => g.bib === b0)
   const go = (e: Event) => {
     e.preventDefault()
     const n = name.trim()
-    if (!n) return
+    if (!n || sameName || badBib) return
     const b = parseBib(bib)
     const { id: _id, bib: _b, ...rest } = athlete ?? ({} as Athlete)
     onSave({ ...rest, name: n.slice(0, 40), ...(b !== undefined ? { bib: b } : {}) })
@@ -187,15 +197,19 @@ function AthleteForm({ title, submit, athlete, onClose, onSave }: {
           <span class="label">Dossard · facultatif</span>
           <input class="mono" value={bib} onInput={(e) => setBib((e.target as HTMLInputElement).value)} placeholder="12" inputMode="numeric" />
         </label>
-        <button class="btn primary" type="submit" disabled={!name.trim()}>{submit}</button>
+        {sameName && <p class="form-msg err" role="alert">{sameName.name} est déjà dans le groupe : choisis un autre nom (ex. avec l'initiale du nom).</p>}
+        {badBib && <p class="form-msg err" role="alert">Le dossard doit être un nombre entier (ex. 12).</p>}
+        {sameBib && !sameName && <p class="form-msg" role="status">Attention : le dossard {b0} est déjà celui de {sameBib.name}.</p>}
+        <button class="btn primary" type="submit" disabled={!name.trim() || !!sameName || badBib}>{submit}</button>
       </form>
     </div>
   )
 }
 
 /** Fiche d'un athlète : record, records par parcours, et tous ses chronos séance par séance. */
-function AthletePage({ st, courses, sessions, linked, onClose, onOpenSession, onSave, onRemove }: {
+function AthletePage({ st, courses, sessions, linked, group, onClose, onOpenSession, onSave, onRemove }: {
   st: AthleteStats
+  group: Athlete[]
   courses: Course[]
   sessions: Session[]
   linked: boolean
@@ -298,6 +312,7 @@ function AthletePage({ st, courses, sessions, linked, onClose, onOpenSession, on
         <AthleteForm
           title="Modifier l'athlète"
           submit="Enregistrer"
+          group={group}
           athlete={a}
           onClose={() => setEditing(false)}
           onSave={(v) => { onSave({ ...v, id: a.id }); setEditing(false) }}

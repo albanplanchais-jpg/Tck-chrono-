@@ -135,9 +135,16 @@ export async function fetchCourses(): Promise<Course[]> {
     id: c.id, name: c.name,
     ...(c.distance ? { distance: c.distance } : {}), ...(c.splits ? { splits: c.splits } : {}), ...(c.notes ? { notes: c.notes } : {})
   }))
-  // Parcours créés hors ligne : envoyés maintenant.
+  // Parcours créés hors ligne : envoyés maintenant (sauf ceux supprimés sur un autre téléphone).
   const ids = new Set(cloud.map((c) => c.id))
-  const pending = local.filter((c) => !ids.has(c.id) && !c.id.startsWith('removed:'))
+  let gone = new Set<string>()
+  if (local.some((c) => !ids.has(c.id))) {
+    let qa = supabase.from('courses').select('id').eq('archived', true)
+    if (uid) qa = qa.eq('coach_id', uid)
+    const { data: arch } = await qa
+    gone = new Set((arch ?? []).map((c: any) => c.id))
+  }
+  const pending = local.filter((c) => !ids.has(c.id) && !gone.has(c.id) && !c.id.startsWith('removed:'))
   if (pending.length) await supabase.from('courses').upsert(pending.map(courseRow))
   const all = [...cloud, ...pending].sort((a, b) => a.name.localeCompare(b.name))
   await saveCourses(all)

@@ -17,6 +17,7 @@ export function newCode(): string {
 }
 
 export const joinUrl = (code: string) => `${location.origin}/s/${code}`
+export const spectatorUrl = (code: string) => `${location.origin}/v/${code}`
 
 /** Messages d'erreur Supabase traduits pour l'écran. */
 export function frError(e: unknown): string {

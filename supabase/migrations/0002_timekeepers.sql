@@ -74,6 +74,7 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- Séance vue par un chronométreur (via son lien secret).
+drop function if exists public.timer_session(text);
 create or replace function public.timer_session(p_token text)
 returns table (
   code text, created_at timestamptz, ended_at timestamptz, splits int, athletes jsonb, taps jsonb,

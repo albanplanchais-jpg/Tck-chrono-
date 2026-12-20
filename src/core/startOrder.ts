@@ -86,6 +86,7 @@ export const label = (a: Athlete) => (a.bib !== undefined ? `${a.bib} · ${a.nam
 
 /** Dossard saisi → nombre (vide ou invalide → undefined). */
 export function parseBib(v: string): number | undefined {
-  const n = parseInt(v.replace(/\D/g, ''), 10)
-  return Number.isFinite(n) && n >= 0 && n < 100000 ? n : undefined
+  // Un dossard est un entier : « 12 » ou « n° 12 » oui ; « 1.5 » ou « -7 » non.
+  const m = v.trim().match(/^(?:n°\s*)?(\d{1,5})$/i)
+  return m ? parseInt(m[1], 10) : undefined
 }
