@@ -28,7 +28,9 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
   initialCourse?: Course
 }) {
   const [list, setList] = useState<Athlete[]>(store.lastGroup)
-  const [hint, setHint] = useState(isIOS && !standalone)
+  const [hint, setHint] = useState(() => {
+    try { return isIOS && !standalone && localStorage.getItem('tck-install-hint') !== '0' } catch { return isIOS && !standalone }
+  })
   const [splits, setSplits] = useState(store.lastSplits)
   const [title, setTitle] = useState('')
   const [comment, setComment] = useState('')
@@ -38,6 +40,7 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
   const [gates, setGates] = useState(18)
   // Manches : nombre et classement (meilleure manche ou addition).
   const [manches, setManches] = useState(1)
+  const [courseId, setCourseId] = useState<string | undefined>(initialCourse?.id)
   const [rankMode, setRankMode] = useState<RankMode>('best')
   const race = manches > 1 ? { manches, rankMode } : {}
   // Poursuite : séance de référence et ordre / décalages calculés.
@@ -56,6 +59,14 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
       const base = Math.min(...rest.map((e) => e.offset))
       return rest.map((e) => ({ ...e, offset: e.offset - base }))
     })
+  // Résumé des réglages (bloc replié) : on voit tout d'un coup d'œil.
+  const summary = [
+    courses.find((c) => c.id === courseId)?.name ?? 'Parcours libre',
+    mode === 'classic' || mode === 'slalom' ? (manches > 1 ? `${manches} manches · ${rankMode === 'sum' ? 'addition' : 'meilleure'}` : '1 manche') : null,
+    splits ? `${splits} inter${splits > 1 ? 's' : ''}` : 'sans inter',
+    title.trim() || null
+  ].filter(Boolean).join(' · ')
+
   const begin = () => {
     if (mode === 'pursuit') {
       const src = sessions.find((x) => x.id === fromId)
@@ -72,7 +83,6 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
     else store.start(list, splits, title, comment, courseId, { mode: mode ?? 'classic', ...(mode === 'classic' ? race : {}) })
   }
   const canStart = mode === 'pursuit' ? plan.length >= 1 : !!list.length || cloudEnabled
-  const [courseId, setCourseId] = useState<string | undefined>(initialCourse?.id)
   useEffect(() => {
     if (!initialCourse) return
     setCourseId(initialCourse.id)
@@ -133,28 +143,15 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
             <span class="label">{fmtDay(Date.now())}</span>
             <h1>{LABEL[mode]}</h1>
           </div>
-          <img src="/logo.png" alt="Torcy Canoë-Kayak" width={72} height={72} />
         </header>
         <p class="mode-help">{MODES.find((m) => m.id === mode)!.help}</p>
-        {(mode === 'classic' || mode === 'slalom') && (
-          <div class="gates-pick manches-pick">
-            <span>
-              <b>Manches</b>
-              <small>{manches > 1 ? 'Chaque départ est rattaché à sa manche' : 'Une seule manche (passages libres)'}</small>
-            </span>
-            <span class="stepper">
-              <button type="button" onClick={() => setManches((n) => Math.max(1, n - 1))} aria-label="Une manche de moins" disabled={manches <= 1}>−</button>
-              <b class="mono" aria-live="polite">{manches}</b>
-              <button type="button" onClick={() => setManches((n) => Math.min(5, n + 1))} aria-label="Une manche de plus" disabled={manches >= 5}>+</button>
-            </span>
-            {manches > 1 && (
-              <div class="seg-sm two rank-pick" role="group" aria-label="Classement sur les manches">
-                <button type="button" class={rankMode === 'best' ? 'on' : ''} aria-pressed={rankMode === 'best'} onClick={() => setRankMode('best')}>Meilleure</button>
-                <button type="button" class={rankMode === 'sum' ? 'on' : ''} aria-pressed={rankMode === 'sum'} onClick={() => setRankMode('sum')}>Addition</button>
-              </div>
-            )}
+        {hint && (
+          <div class="banner">
+            <span>Pour installer l'app : <b>Partager</b> → <b>Sur l'écran d'accueil</b>.</span>
+            <button class="rm" onClick={() => { setHint(false); try { localStorage.setItem('tck-install-hint', '0') } catch {} }} aria-label="Fermer"><Icon name="x" size={18} /></button>
           </div>
         )}
+
         {mode === 'slalom' && (
           <div class="gates-pick">
             <span>
@@ -166,27 +163,6 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
               <b class="mono" aria-live="polite">{gates}</b>
               <button type="button" onClick={() => setGates((g) => Math.min(40, g + 1))} aria-label="Une porte de plus" disabled={gates >= 40}>+</button>
             </span>
-          </div>
-        )}
-
-        {hint && (
-          <div class="banner">
-            <span>Pour installer l'app : <b>Partager</b> → <b>Sur l'écran d'accueil</b>.</span>
-            <button class="rm" onClick={() => setHint(false)} aria-label="Fermer"><Icon name="x" size={18} /></button>
-          </div>
-        )}
-
-        {courses.length > 0 && (
-          <div class="course-pick">
-            <span class="label">Parcours</span>
-            <div class="chips">
-              <button class={`chip ${!courseId ? 'on' : ''}`} onClick={() => pickCourse(undefined)}>Libre</button>
-              {courses.map((c) => (
-                <button key={c.id} class={`chip ${courseId === c.id ? 'on' : ''}`} aria-pressed={courseId === c.id} onClick={() => pickCourse(c)}>
-                  <Icon name="flag" size={14} stroke={2.4} />{c.name}
-                </button>
-              ))}
-            </div>
           </div>
         )}
 
@@ -236,16 +212,27 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           />
         </div>
 
+        {recents.length > 0 && (
+          <section class="recents">
+            <span class="label">Mon groupe</span>
+            <div class="chips">
+              {recents.length > 1 && (
+                <button class="chip all" onClick={() => setList((l) => [...l, ...recents.map((a) => ({ ...a, withPrev: undefined }))])}>
+                  <Icon name="plus" size={18} stroke={2.6} />Tout le groupe ({recents.length})
+                </button>
+              )}
+              {recents.map((a) => (
+                <button key={a.id} class="chip" onClick={() => add(a)}><Icon name="plus" size={18} stroke={2.6} />{label(a)}</button>
+              ))}
+            </div>
+          </section>
+        )}
         {list.length === 0 ? (
-          <div class="empty-state">
-            <div class="ico"><Icon name="user" size={24} stroke={1.8} /></div>
-            <h3>Aucun athlète</h3>
-            <p>
-              {cloudEnabled
-                ? "Ajoute des noms ici, ou démarre et partage le lien : les athlètes s'inscrivent eux-mêmes."
-                : "Tapez un nom ci-dessus ou touchez un récent pour l'ajouter. Il faut au moins un athlète pour démarrer."}
-            </p>
-          </div>
+          <p class="muted empty-line">
+            {cloudEnabled
+              ? 'Ajoute des athlètes, ou démarre et partage le lien : ils s’inscrivent eux-mêmes.'
+              : 'Ajoute au moins un athlète pour démarrer.'}
+          </p>
         ) : (
           <StartOrder
             athletes={list}
@@ -256,53 +243,79 @@ export function Setup({ store, user, courses = [], initialCourse, ffck, sessions
           />
         )}
 
-        {recents.length > 0 && (
-          <section class="recents">
-            <span class="label">Mon groupe</span>
-            <div class="chips">
-              {recents.map((a) => (
-                <button key={a.id} class="chip" onClick={() => add(a)}><Icon name="plus" size={18} stroke={2.6} />{label(a)}</button>
-              ))}
-            </div>
-          </section>
-        )}
           </>
         )}
 
-        <div class="meta-box">
-          {showMeta ? (
-            <>
-              <label class="title-in">
-                <span class="label">Nom de la séance</span>
-                <input value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder="Bassin · 6 × 1 min" maxLength={80} />
-              </label>
-              <label class="title-in">
-                <span class="label">Commentaire</span>
-                <input value={comment} onInput={(e) => setComment((e.target as HTMLInputElement).value)} placeholder="Beaucoup de vent, eau calme…" maxLength={500} />
-              </label>
-            </>
-          ) : (
-            <button class="meta-toggle" onClick={() => setShowMeta(true)}>
-              <Icon name="edit" size={15} stroke={2.4} />
-              {title || comment ? <span><b>{title || 'Séance'}</b>{comment ? ` · ${comment}` : ''}</span> : <span>Nom et commentaire <small>facultatif</small></span>}
-            </button>
+        <section class={`settings ${showMeta ? 'open' : ''}`}>
+          <button class="set-head" aria-expanded={showMeta} onClick={() => setShowMeta(!showMeta)}>
+            <span>
+              <b>Réglages</b>
+              <small>{summary}</small>
+            </span>
+            <Icon name={showMeta ? 'up' : 'down'} size={20} />
+          </button>
+          {showMeta && (
+            <div class="set-body">
+            {courses.length > 0 && (
+              <div class="course-pick">
+                <span class="label">Parcours</span>
+                <div class="chips">
+                  <button class={`chip ${!courseId ? 'on' : ''}`} onClick={() => pickCourse(undefined)}>Libre</button>
+                  {courses.map((c) => (
+                    <button key={c.id} class={`chip ${courseId === c.id ? 'on' : ''}`} aria-pressed={courseId === c.id} onClick={() => pickCourse(c)}>
+                      <Icon name="flag" size={14} stroke={2.4} />{c.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(mode === 'classic' || mode === 'slalom') && (
+              <div class="gates-pick manches-pick">
+                <span>
+                  <b>Manches</b>
+                  <small>{manches > 1 ? 'Chaque départ est rattaché à sa manche' : 'Une seule manche (passages libres)'}</small>
+                </span>
+                <span class="stepper">
+                  <button type="button" onClick={() => setManches((n) => Math.max(1, n - 1))} aria-label="Une manche de moins" disabled={manches <= 1}>−</button>
+                  <b class="mono" aria-live="polite">{manches}</b>
+                  <button type="button" onClick={() => setManches((n) => Math.min(5, n + 1))} aria-label="Une manche de plus" disabled={manches >= 5}>+</button>
+                </span>
+                {manches > 1 && (
+                  <div class="seg-sm two rank-pick" role="group" aria-label="Classement sur les manches">
+                    <button type="button" class={rankMode === 'best' ? 'on' : ''} aria-pressed={rankMode === 'best'} onClick={() => setRankMode('best')}>Meilleure</button>
+                    <button type="button" class={rankMode === 'sum' ? 'on' : ''} aria-pressed={rankMode === 'sum'} onClick={() => setRankMode('sum')}>Addition</button>
+                  </div>
+                )}
+              </div>
+            )}
+            <div class="opt set-row">
+              <span class="label white">Chronos inter</span>
+              <div class="seg-sm" role="group" aria-label="Nombre de chronos intermédiaires par passage">
+                {[0, 1, 2, 3].map((n) => (
+                  <button key={n} class={splits === n ? 'on' : ''} aria-pressed={splits === n} onClick={() => setSplits(n)}>
+                    {n === 0 ? 'Non' : n}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label class="title-in">
+              <span class="label">Nom de la séance · facultatif</span>
+              <input value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} placeholder="Bassin · 6 × 1 min" maxLength={80} />
+            </label>
+            <label class="title-in">
+              <span class="label">Commentaire · facultatif</span>
+              <input value={comment} onInput={(e) => setComment((e.target as HTMLInputElement).value)} placeholder="Beaucoup de vent, eau calme…" maxLength={500} />
+            </label>
+            </div>
           )}
-        </div>
+        </section>
       </div>
 
       <footer class="bottom bar">
-        <div class="opt">
-          <span class="label white">Chrono inter</span>
-          <div class="seg-sm" role="group" aria-label="Nombre de chronos intermédiaires par passage">
-            {[0, 1, 2, 3].map((n) => (
-              <button key={n} class={splits === n ? 'on' : ''} aria-pressed={splits === n} onClick={() => setSplits(n)}>
-                {n === 0 ? 'Non' : n}
-              </button>
-            ))}
-          </div>
-        </div>
         <button class="btn primary" disabled={!canStart} onClick={begin}>
           {mode === 'classic' ? 'Démarrer la séance' : mode === 'slalom' ? 'Démarrer le slalom' : mode === 'mass' ? 'Préparer le mass start' : 'Préparer la poursuite'}
+          {mode !== 'pursuit' && list.length > 0 && <small class="btn-count">{list.length}</small>}
         </button>
       </footer>
     </div>

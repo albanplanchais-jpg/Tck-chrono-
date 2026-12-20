@@ -85,7 +85,7 @@ export function StartCountdown({ label, sub, disabled, onFire, onActive, hidden 
     <div class="cd-start">
       <button class="cd-go" disabled={disabled} onClick={() => setTarget(performance.now() + secs * 1000)}>
         <Icon name="stopwatch" size={18} />
-        <span><b>Départ dans {secs} s · {label}</b><small>{sub ?? 'Bips 3, 2, 1 puis départ'}</small></span>
+        <span><b>Départ dans {secs} s · {label}</b>{sub && <small>{sub}</small>}</span>
       </button>
       <button class="cd-secs mono" onClick={() => setSecs(CHOICES[(CHOICES.indexOf(secs) + 1) % CHOICES.length])} aria-label="Durée du compte à rebours">{secs} s</button>
     </div>

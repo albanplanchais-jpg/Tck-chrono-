@@ -320,7 +320,7 @@ export function Timer({ store, session, sync = 'off', author = 'Coach' }: { stor
         )}
       </div>
 
-      <div class={`rows-head px n${kinds.length}`}>
+      <div class={`rows-head px n${kinds.length} ${results.length > 10 ? 'dense' : ''}`}>
         <button class="order-btn" onClick={() => setOrderOpen(true)} aria-label="Modifier l'ordre de départ">
           <Icon name="edit" size={13} stroke={2.4} />Ordre
         </button>
@@ -336,7 +336,7 @@ export function Timer({ store, session, sync = 'off', author = 'Coach' }: { stor
           const next = awaitingTop ? null : autoKind(r, splits)
           const lastRun = r.runs[r.runs.length - 1]
           return (
-            <li key={r.athlete.id} class={`${run ? 'running' : ''} ${r.athlete.withPrev ? 'with-prev' : ''} ${nextWave.has(r.athlete.id) ? 'next-wave' : ''}`}>
+            <li key={r.athlete.id} class={`${run ? 'running' : ''} ${r.athlete.withPrev ? 'with-prev' : ''} ${nextWave.has(r.athlete.id) ? 'next-wave' : ''} ${!run && !lastRun && !waiting && !(manches > 1) ? 'idle' : ''}`}>
               <button class="nm" onClick={() => setFixId(r.athlete.id)} aria-label={`Corriger ${r.athlete.name}`}>
                 {run && <span class="dot" />}
                 {nextWave.has(r.athlete.id) && !run && <span class="next-mark" aria-label="Prochain départ">▸</span>}
@@ -353,7 +353,7 @@ export function Timer({ store, session, sync = 'off', author = 'Coach' }: { stor
                   )}
                 </button>
               ) : (
-              <span class="tm mono">
+              <span class={`tm mono ${waiting ? '' : 'idle'}`}>
                 {waiting ? <span class="wait">dans {waitLabel(r.openStart! - now)}</span> : '—'}
                 {!waiting && manches > 1 && <small>Manche {Math.min(nextManche(r), manches)}</small>}
               </span>

@@ -85,7 +85,7 @@ export function GeneralClock({ general, now, next, onChange, plan, fixed }: Prop
         ) : running ? (
           next ? (<><small>Prochain</small><span class="solo">{next}</span></>) : null
         ) : (
-          <span class="g-hint">{fixed ? 'Touchez le logo pour le départ' : <>Démarre au 1<sup>er</sup> départ ou avec ▶</>}</span>
+          <span class="g-hint">{fixed ? 'Le logo donne le top' : 'Part au 1er départ'}</span>
         )}
       </div>
       {!fixed && <button class={`g-int ${interval ? 'set' : ''}`} onClick={cycle} aria-label="Intervalle entre les départs">

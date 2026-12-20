@@ -1399,3 +1399,76 @@ a.btn { text-decoration: none; color: inherit; }
 }
 
 .shell.viewing > .tabbar { z-index: 12; }
+
+/* ═══════════ Allègement de l'interface ═══════════ */
+
+/* — Chrono : nom en entier en haut, temps juste en dessous, boutons à droite (mode normal, ≤ 10 athlètes) — */
+.rows:not(.dense) li,
+.rows.n1:not(.dense) li, .rows.n2:not(.dense) li, .rows.n3:not(.dense) li {
+  grid-template-columns: minmax(0, 1fr) repeat(var(--k), 58px);
+  grid-template-rows: 1fr 1fr;
+  column-gap: 6px; row-gap: 0;
+  height: 66px;
+}
+.rows.n3:not(.dense) li { grid-template-columns: minmax(0, 1fr) repeat(3, 52px); column-gap: 5px; }
+.rows:not(.dense) li > .nm { grid-column: 1; grid-row: 1; align-self: end; height: auto; padding-bottom: 1px; }
+.rows:not(.dense) li > .tm { grid-column: 1; grid-row: 2; align-self: start; flex-direction: row; align-items: baseline; gap: 8px; min-width: 0; font-size: 16px; }
+.rows:not(.dense) li > .tm small, .rows:not(.dense) li > .tm-pen small { display: inline; font-size: 12px; }
+.rows:not(.dense) li > .act { grid-row: 1 / span 2; align-self: center; }
+.rows:not(.dense) li > .tm-pen { min-height: 0; justify-content: flex-start; }
+.rows:not(.dense) .n { font-size: 18px; }
+.rows-head:not(.dense),
+.rows-head.n1:not(.dense), .rows-head.n2:not(.dense), .rows-head.n3:not(.dense) { grid-template-columns: minmax(0, 1fr) repeat(var(--k), 58px); column-gap: 6px; }
+.rows-head.n3:not(.dense) { grid-template-columns: minmax(0, 1fr) repeat(3, 52px); column-gap: 5px; }
+.rows-head:not(.dense) > :nth-child(2) { display: none; }
+/* Plus de cadre blanc épais sur tous les boutons quand une impulsion attend : un simple liseré. */
+.rows.armed .act.next:not(:disabled) { animation: none; box-shadow: var(--clear-edge), 0 0 0 2px rgba(255,255,255,.55); }
+/* — Haut du chrono plus léger — */
+.cd-go { min-height: 46px; border-radius: 16px; }
+.cd-go b { font-size: 14px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cd-secs { min-height: 46px; border-radius: 16px; }
+.cd-start { grid-template-columns: minmax(0, 1fr) 54px; }
+.gclock .g-hint { font-size: 12px; color: var(--g4); }
+/* — Bandeau mode test : une seule ligne fine — */
+.demo-bar { padding-top: calc(env(safe-area-inset-top) + 2px); padding-bottom: 2px; font-size: 13px; }
+.demo-bar button { min-height: 40px; padding: 0 16px; }
+.shell.demo .results-layer { top: calc(env(safe-area-inset-top) + 40px); }
+/* — Boutons en casse normale, sans lettres espacées : plus calme, plus « iPhone » — */
+.btn { text-transform: none; letter-spacing: -.005em; font-size: 18px; font-weight: 800; height: 58px; }
+.btn.outline { height: 52px; font-size: 17px; }
+.pill { font-family: var(--font); text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 800; }
+.pill.mono, .t-head .pill { font-family: var(--mono); }
+.seg-sm.two button, .seg-sm.kinds button { letter-spacing: 0; text-transform: none; font-size: 14px; }
+.end-btn { font-weight: 800; }
+/* — Préparation : réglages regroupés et repliés — */
+.settings { margin: 18px 0 8px; border-radius: 22px; background: var(--glass); box-shadow: var(--glass-edge); overflow: hidden; }
+.set-head { width: 100%; min-height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; text-align: left; }
+.set-head span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.set-head b { font-size: 17px; font-weight: 800; }
+.set-head small { font-size: 13px; color: var(--g4); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-head > svg { color: var(--g4); flex: none; }
+.set-body { display: flex; flex-direction: column; gap: 14px; padding: 2px 14px 16px; border-top: .5px solid rgba(255,255,255,.12); }
+.set-body .course-pick { margin-top: 10px; }
+.set-body .course-pick .chips { padding-bottom: 0; }
+.set-body .gates-pick { margin: 0; background: rgba(255,255,255,.05); box-shadow: none; }
+.set-body .title-in { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.set-body .title-in input { height: 48px; border: 0; border-radius: 14px; padding: 0 14px; font: 600 16px var(--font); color: var(--white); background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); }
+.set-row { justify-content: space-between; }
+.btn-count { min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; display: inline-grid; place-items: center; background: var(--black); color: var(--white); font-size: 14px; font-weight: 800; }
+.btn:disabled .btn-count { display: none; }
+.setup .mode-help { margin: 2px 0 12px; }
+/* — Résultats : bas d'écran plus léger — */
+.results .bottom .btn { height: 50px; font-size: 16px; }
+.results .bottom .btn.outline { height: 46px; }
+.results .bottom { gap: 8px; }
+/* Athlète pas encore parti : nom centré, pas de tiret seul sur sa ligne. */
+.rows:not(.dense) li > .tm.idle:not(:has(small)) { display: none; }
+.rows:not(.dense) li.idle > .nm { grid-row: 1 / span 2; align-self: center; }
+.rows:not(.dense) li.idle > .tm { display: none; }
+.rows:not(.dense) li > .tm.idle:has(small) { color: var(--g4); font-size: 0; }
+.rows:not(.dense) li > .tm.idle small { font-size: 12px; }
+.empty-line { margin: 14px 0 6px; font-size: 15px; line-height: 1.45; }
+.setup .recents { margin-top: 10px; }
+.setup .recents .chips { padding-bottom: 6px; }
+
+.chip.all { background: linear-gradient(180deg, #fff, #ececef); color: var(--black); box-shadow: var(--clear-edge); }

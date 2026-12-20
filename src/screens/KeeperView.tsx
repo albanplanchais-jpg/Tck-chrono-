@@ -331,7 +331,7 @@ export function KeeperView({ token }: { token: string }) {
         )}
       </div>
 
-      <div class={`rows-head px n${kinds.length}`}>
+      <div class={`rows-head px n${kinds.length} ${results.length > 10 ? 'dense' : ''}`}>
         <span class="label">Athlète</span>
         <span class="label">Temps</span>
         {kinds.map((k) => <span key={k} class="label c">{SHORT[k]}</span>)}
@@ -344,7 +344,7 @@ export function KeeperView({ token }: { token: string }) {
           const next = autoKind(a, splits)
           const lastRun = a.runs[a.runs.length - 1]
           return (
-            <li key={a.athlete.id} class={`${run ? 'running' : ''} ${a.athlete.withPrev ? 'with-prev' : ''}`}>
+            <li key={a.athlete.id} class={`${run ? 'running' : ''} ${a.athlete.withPrev ? 'with-prev' : ''} ${!run && !lastRun && !(manches > 1) ? 'idle' : ''}`}>
               <span class="nm">
                 {run && <span class="dot" />}
                 {a.athlete.bib !== undefined && <span class="bibn mono">{a.athlete.bib}</span>}
@@ -356,7 +356,7 @@ export function KeeperView({ token }: { token: string }) {
                   <small>{manches > 1 ? `M${run ? a.runs.length + 1 : a.runs.length} · ` : ''}{!run && lastRun?.pen ? `+${lastRun.pen} s pén.` : run ? 'pénalité ›' : 'pén. ›'}</small>
                 </button>
               ) : (
-                <span class="tm mono">—{manches > 1 && <small>Manche {Math.min(nextManche(a), manches)}</small>}</span>
+                <span class="tm mono idle">—{manches > 1 && <small>Manche {Math.min(nextManche(a), manches)}</small>}</span>
               )}
               {kinds.map((k) => k === 'start' && run ? (
                 <button key={k} class="act reset" disabled={!live} aria-label={`Réinitialiser le départ de ${a.athlete.name}`} onClick={() => setResetId(a.athlete.id)}>↺</button>

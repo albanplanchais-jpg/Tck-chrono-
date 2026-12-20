@@ -171,7 +171,7 @@ function CoachApp() {
     <div class={`shell ${isDemo ? 'demo' : ''} ${overlay ? 'viewing' : ''}`}>
       {isDemo && (
         <div class="demo-bar" role="status">
-          <span><b>Mode test</b> · données d'exemple, rien n'est envoyé</span>
+          <span><b>Mode test</b> · données d'exemple</span>
           <button onClick={exitDemo}>Quitter</button>
         </div>
       )}
