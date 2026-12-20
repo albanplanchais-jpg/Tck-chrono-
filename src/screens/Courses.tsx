@@ -59,20 +59,16 @@ export function Courses({ courses, sessions, group, onSave, onDelete, onStartOn,
                       <Icon name="right" size={18} />
                     </span>
                     <TrackArt splits={c.splits ?? 0} />
-                    <span class="cc-foot">
-                      <span class="cc-rec">
-                        {st.record ? (
-                          <>
-                            <small>Record</small>
-                            <b class="mono">{fmtDuration(st.record.best)}</b>
-                            <small class="cc-who">{st.record.athlete.name}</small>
-                          </>
-                        ) : (
-                          <small>Pas encore de temps</small>
-                        )}
-                      </span>
-                      <span class="cc-num"><b class="mono">{st.sessions.length}</b><small>séance{st.sessions.length > 1 ? 's' : ''}</small></span>
-                      <span class="cc-num"><b class="mono">{st.board.length}</b><small>athlète{st.board.length > 1 ? 's' : ''}</small></span>
+                    <span class="cc-line">
+                      {st.record ? (
+                        <>
+                          <b class="mono">{fmtDuration(st.record.best)}</b>
+                          <small>record · {st.record.athlete.name}</small>
+                        </>
+                      ) : (
+                        <small>Pas encore de temps</small>
+                      )}
+                      <small class="cc-meta">{st.sessions.length} séance{st.sessions.length > 1 ? 's' : ''} · {st.board.length} athlète{st.board.length > 1 ? 's' : ''}</small>
                     </span>
                   </button>
                 </li>

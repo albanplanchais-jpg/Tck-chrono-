@@ -18,7 +18,7 @@ export function SessionItem({ sum, course, coach, onOpen }: { sum: SessionSummar
         <span class="sess-main">
           <b>{s.title || `Séance · ${fmtHM(s.createdAt)}`}</b>
           <small>
-            {course && course !== s.title && <span class="course-tag"><Icon name="flag" size={11} stroke={2.6} />{course}</span>}
+            {course && !(s.title ?? '').toLowerCase().includes(course.toLowerCase()) && <span class="course-tag"><Icon name="flag" size={11} stroke={2.6} />{course}</span>}
             {sum.athletes} athlète{sum.athletes > 1 ? 's' : ''} · {sum.passages} passage{sum.passages > 1 ? 's' : ''}
             {!s.endedAt && ' · en cours'}
           </small>

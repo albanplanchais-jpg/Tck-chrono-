@@ -59,7 +59,6 @@ export function Profile({ user, group, sessions, onOpenSession, onAllSessions, o
       <div class="scroll">
         <header class="px page-head">
           <span class="label">Profil</span>
-          <button class="icon-btn" onClick={exportAll} aria-label="Exporter toutes mes séances"><Icon name="share" size={18} /></button>
         </header>
 
         <section class="px coach">
@@ -79,13 +78,6 @@ export function Profile({ user, group, sessions, onOpenSession, onAllSessions, o
           </div>
         </div>
 
-        <section class="px block">
-          <div class="sec-head"><h2>Dernières séances</h2>{sessions.length > 3 && <button class="link-sm" onClick={onAllSessions}>Tout voir</button>}</div>
-          {!recent.length && <p class="muted">Pas encore de séance.</p>}
-          <ul class="sess-list">
-            {recent.map((sum) => <SessionItem key={sum.session.id} sum={sum} onOpen={() => onOpenSession(sum.session)} />)}
-          </ul>
-        </section>
 
         <section class="px block">
           <div class="sec-head"><h2>Réglages du chrono</h2></div>
